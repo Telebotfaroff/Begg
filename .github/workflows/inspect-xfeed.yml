@@ -1,0 +1,67 @@
+name: Inspect Xfeed pages
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-xfeed.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch homepage, listing and video page
+        run: |
+          mkdir -p capture
+          python - <<'PY'
+          import re, requests
+          from urllib.parse import urljoin
+          from pathlib import Path
+
+          s = requests.Session()
+          s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"})
+          base = "https://xfeed.com/"
+          pages = {
+              "homepage.html": base,
+              "uploads-2.html": urljoin(base, "uploads/2"),
+          }
+          for name, url in pages.items():
+              r = s.get(url, timeout=30)
+              r.raise_for_status()
+              Path("capture", name).write_text(r.text, encoding="utf-8")
+              print(name, r.status_code, len(r.content), r.url)
+
+          home = Path("capture/homepage.html").read_text(encoding="utf-8")
+          links = re.findall(r'href=["\\']([^"\\']*/video/[^"\\']+)["\\']', home, re.I)
+          if links:
+              video_url = urljoin(base, links[0])
+              r = s.get(video_url, timeout=30)
+              r.raise_for_status()
+              Path("capture/video-page.html").write_text(r.text, encoding="utf-8")
+              print("video-page.html", r.status_code, len(r.content), r.url)
+
+          sources = set()
+          for html_file in Path("capture").glob("*.html"):
+              html = html_file.read_text(encoding="utf-8")
+              sources.update(urljoin(base, x) for x in re.findall(r'<script[^>]+src=["\\']([^"\\']+)["\\']', html, re.I))
+          for url in sorted(sources):
+              if "xfeed.com" not in url and "cachefly.net" not in url:
+                  continue
+              try:
+                  r = s.get(url, timeout=30)
+                  if r.ok and len(r.content) < 15_000_000:
+                      name = re.sub(r'[^a-zA-Z0-9._-]+', '_', url.split("/")[-1].split("?")[0]) or "script.js"
+                      Path("capture", name).write_bytes(r.content)
+                      print("script", r.status_code, len(r.content), url)
+              except Exception as e:
+                  print("script-error", url, str(e))
+          PY
+      - name: Upload captured source
+        uses: actions/upload-artifact@v4
+        with:
+          name: xfeed-html-js-capture
+          path: capture/
+          if-no-files-found: error
+          retention-days: 3

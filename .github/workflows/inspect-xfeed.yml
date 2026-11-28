@@ -42,7 +42,7 @@ jobs:
 
           pages = [
               ("homepage.html", BASE),
-              ("uploads-2.html", urljoin(BASE, "uploads/2")),
+              ("uploads-2.html", urljoin(BASE, "uploads/2")),\n              ("search-lily-phillips.html", urljoin(BASE, "lily-phillips")),\n              ("suggest-l.json", urljoin(BASE, "suggest.cgi?js=1&v3=l")),
           ]
           captured = []
           for filename, url in pages:

@@ -12,51 +12,74 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Fetch homepage, listing and video page
+      - name: Fetch pages and discover scripts
         run: |
           mkdir -p capture
           python - <<'PY'
-          import re, requests
-          from urllib.parse import urljoin
+          from html.parser import HTMLParser
           from pathlib import Path
+          from urllib.parse import urljoin
+          import re
+          import requests
 
-          s = requests.Session()
-          s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"})
-          base = "https://xfeed.com/"
-          pages = {
-              "homepage.html": base,
-              "uploads-2.html": urljoin(base, "uploads/2"),
-          }
-          for name, url in pages.items():
-              r = s.get(url, timeout=30)
-              r.raise_for_status()
-              Path("capture", name).write_text(r.text, encoding="utf-8")
-              print(name, r.status_code, len(r.content), r.url)
+          BASE = "https://xfeed.com/"
+          session = requests.Session()
+          session.headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"
 
-          home = Path("capture/homepage.html").read_text(encoding="utf-8")
-          links = re.findall(r'href=["\\']([^"\\']*/video/[^"\\']+)["\\']', home, re.I)
-          if links:
-              video_url = urljoin(base, links[0])
-              r = s.get(video_url, timeout=30)
-              r.raise_for_status()
-              Path("capture/video-page.html").write_text(r.text, encoding="utf-8")
-              print("video-page.html", r.status_code, len(r.content), r.url)
+          class PageParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.video_links = []
+                  self.script_urls = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "a":
+                      href = attrs.get("href", "")
+                      if "/video/" in href:
+                          self.video_links.append(href)
+                  if tag == "script" and attrs.get("src"):
+                      self.script_urls.append(attrs["src"])
 
-          sources = set()
-          for html_file in Path("capture").glob("*.html"):
-              html = html_file.read_text(encoding="utf-8")
-              sources.update(urljoin(base, x) for x in re.findall(r'<script[^>]+src=["\\']([^"\\']+)["\\']', html, re.I))
-          for url in sorted(sources):
-              if "xfeed.com" not in url and "cachefly.net" not in url:
+          pages = [
+              ("homepage.html", BASE),
+              ("uploads-2.html", urljoin(BASE, "uploads/2")),
+          ]
+          captured = []
+          for filename, url in pages:
+              response = session.get(url, timeout=30)
+              response.raise_for_status()
+              path = Path("capture") / filename
+              path.write_text(response.text, encoding="utf-8")
+              captured.append(response.text)
+              print(f"{filename}: HTTP {response.status_code}, {len(response.content)} bytes, {response.url}")
+
+          homepage_parser = PageParser()
+          homepage_parser.feed(captured[0])
+          if homepage_parser.video_links:
+              video_url = urljoin(BASE, homepage_parser.video_links[0])
+              response = session.get(video_url, timeout=30)
+              response.raise_for_status()
+              Path("capture/video-page.html").write_text(response.text, encoding="utf-8")
+              captured.append(response.text)
+              print(f"video-page.html: HTTP {response.status_code}, {len(response.content)} bytes, {response.url}")
+
+          script_urls = set()
+          for html in captured:
+              parser = PageParser()
+              parser.feed(html)
+              script_urls.update(urljoin(BASE, src) for src in parser.script_urls)
+
+          for url in sorted(script_urls):
+              if not any(host in url for host in ("xfeed.com", "cachefly.net")):
                   continue
               try:
-                  r = s.get(url, timeout=30)
-                  if r.ok and len(r.content) < 15_000_000:
-                      name = re.sub(r'[^a-zA-Z0-9._-]+', '_', url.split("/")[-1].split("?")[0]) or "script.js"
-                      Path("capture", name).write_bytes(r.content)
-                      print("script", r.status_code, len(r.content), url)
-              except Exception as e:
-                  print("script-error", url, str(e))
+                  response = session.get(url, timeout=30)
+                  if response.ok and len(response.content) < 15_000_000:
+                      filename = re.sub(r"[^a-zA-Z0-9._-]+", "_", url.split("/")[-1].split("?")[0]) or "script.js"
+                      (Path("capture") / filename).write_bytes(response.content)
+                      print(f"script: HTTP {response.status_code}, {len(response.content)} bytes, {url}")
+              except Exception as exc:
+                  print(f"script-error: {url}: {exc}")
           PY
       - name: Upload captured source
         uses: actions/upload-artifact@v4

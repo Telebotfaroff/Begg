@@ -55,8 +55,9 @@ jobs:
 
           homepage_parser = PageParser()
           homepage_parser.feed(captured[0])
-          if homepage_parser.video_links:
-              video_url = urljoin(BASE, homepage_parser.video_links[0])
+          video_links = homepage_parser.video_links + re.findall(r"https?://xfeed\\.com/video/[^\\s\\\"<>]+", captured[0])
+          if video_links:
+              video_url = urljoin(BASE, video_links[0])
               response = session.get(video_url, timeout=30)
               response.raise_for_status()
               Path("capture/video-page.html").write_text(response.text, encoding="utf-8")

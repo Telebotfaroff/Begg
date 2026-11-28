@@ -65,6 +65,21 @@ jobs:
           else:
               print("No video URL discovered in homepage response")
 
+          for list_name in ("recentUploads", "uploads_straight"):
+              params = {"list": list_name, "pn": 2, "act": "big"}
+              response = session.get(urljoin(BASE, "ltbl/"), params=params, timeout=30)
+              print(f"ltbl {list_name}: HTTP {response.status_code}, {len(response.content)} bytes, {response.url}")
+              if response.ok:
+                  (Path("capture") / f"ltbl-{list_name}-p2.json").write_text(response.text, encoding="utf-8")
+
+          video_html = Path("capture/video-page.html").read_text(encoding="utf-8") if Path("capture/video-page.html").exists() else ""
+          hls_match = re.search(r'window\\.EMBED_URL\\s*=\\s*"([^"]+)"', video_html)
+          if hls_match:
+              response = session.get(hls_match.group(1), timeout=30)
+              print(f"HLS manifest: HTTP {response.status_code}, {len(response.content)} bytes, {hls_match.group(1)}")
+              if response.ok:
+                  (Path("capture/video-main.m3u8")).write_text(response.text, encoding="utf-8")
+
           script_urls = set()
           for html in captured:
               page = PageParser()

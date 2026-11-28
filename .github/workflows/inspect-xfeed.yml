@@ -33,50 +33,51 @@ jobs:
                   self.script_urls = []
               def handle_starttag(self, tag, attrs):
                   attrs = dict(attrs)
-                  if tag == "a":
-                      href = attrs.get("href", "")
-                      if "/video/" in href:
-                          self.video_links.append(href)
+                  if tag == "a" and "/video/" in attrs.get("href", ""):
+                      self.video_links.append(attrs["href"])
                   if tag == "script" and attrs.get("src"):
                       self.script_urls.append(attrs["src"])
 
           pages = [
               ("homepage.html", BASE),
-              ("uploads-2.html", urljoin(BASE, "uploads/2")),\n              ("search-lily-phillips.html", urljoin(BASE, "lily-phillips")),\n              ("suggest-l.json", urljoin(BASE, "suggest.cgi?js=1&v3=l")),
+              ("uploads-2.html", urljoin(BASE, "uploads/2")),
+              ("search-lily-phillips.html", urljoin(BASE, "lily-phillips")),
+              ("suggest-l.json", urljoin(BASE, "suggest.cgi?js=1&v3=l")),
           ]
           captured = []
           for filename, url in pages:
               response = session.get(url, timeout=30)
               response.raise_for_status()
-              path = Path("capture") / filename
-              path.write_text(response.text, encoding="utf-8")
+              (Path("capture") / filename).write_text(response.text, encoding="utf-8")
               captured.append(response.text)
               print(f"{filename}: HTTP {response.status_code}, {len(response.content)} bytes, {response.url}")
 
-          homepage_parser = PageParser()
-          homepage_parser.feed(captured[0])
-          video_links = homepage_parser.video_links + re.findall(r"https?://xfeed\\.com/video/[^\\s\\\"<>]+", captured[0])
+          parser = PageParser()
+          parser.feed(captured[0])
+          video_links = parser.video_links + re.findall("https?://xfeed\\.com/video/[^\\s\\\"<>]+", captured[0])
           if video_links:
               video_url = urljoin(BASE, video_links[0])
               response = session.get(video_url, timeout=30)
               response.raise_for_status()
-              Path("capture/video-page.html").write_text(response.text, encoding="utf-8")
+              (Path("capture") / "video-page.html").write_text(response.text, encoding="utf-8")
               captured.append(response.text)
               print(f"video-page.html: HTTP {response.status_code}, {len(response.content)} bytes, {response.url}")
+          else:
+              print("No video URL discovered in homepage response")
 
           script_urls = set()
           for html in captured:
-              parser = PageParser()
-              parser.feed(html)
-              script_urls.update(urljoin(BASE, src) for src in parser.script_urls)
+              page = PageParser()
+              page.feed(html)
+              script_urls.update(urljoin(BASE, src) for src in page.script_urls)
 
           for url in sorted(script_urls):
               if not any(host in url for host in ("xfeed.com", "cachefly.net")):
                   continue
               try:
                   response = session.get(url, timeout=30)
-                  if response.ok and len(response.content) < 15_000_000:
-                      filename = re.sub(r"[^a-zA-Z0-9._-]+", "_", url.split("/")[-1].split("?")[0]) or "script.js"
+                  if response.ok and len(response.content) < 15000000:
+                      filename = re.sub("[^a-zA-Z0-9._-]+", "_", url.split("/")[-1].split("?")[0]) or "script.js"
                       (Path("capture") / filename).write_bytes(response.content)
                       print(f"script: HTTP {response.status_code}, {len(response.content)} bytes, {url}")
               except Exception as exc:

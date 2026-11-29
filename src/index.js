@@ -213,7 +213,7 @@ bot.command("justporn", async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search keyword — search videos\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;

@@ -6,14 +6,16 @@ A Telegram-first Xfeed and JustPorn search and download bot. The bot UI and prov
 
 ## Features
 
-- Xfeed search and autocomplete provider\n- JustPorn search provider using its KVS listing pages and video-page metadata
+- Xfeed search and autocomplete provider
+- JustPorn search provider using its KVS listing pages and video-page metadata
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
 - yt-dlp primary downloader for Xfeed and JustPorn video pages and media URLs
 - Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through yt-dlp
 - Custom aria2/Axios/FFmpeg Xfeed downloader retained as automatic fallback
 - Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
-- WZGram MTProto upload using API ID, API Hash and Bot Token\n- Conservative big-file upload pacing (3 bot upload workers, adaptive rate 12) to reduce Telegram FloodWait retries
+- WZGram MTProto upload using API ID, API Hash and Bot Token
+- Conservative big-file upload pacing (3 bot upload workers, adaptive rate 12) to reduce Telegram FloodWait retries
 - One download worker and one upload worker; downloading overlaps an active upload
 - Successful uploads remove their temporary video files
 

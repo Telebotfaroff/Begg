@@ -1,5 +1,5 @@
 import axios from "axios";
-import { createWriteStream, mkdirSync, statSync, unlinkSync } from "node:fs";
+import { createWriteStream, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
@@ -159,7 +159,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
     const args = [
       "--no-playlist", "--no-warnings", "--newline", "--progress",
       "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
-      "--file-access-retries", "3", "--retry-sleep", "1",
+      "--file-access-retries", "3", "--retry-sleep", "1", "--max-filesize", String(maxBytes),
       "--concurrent-fragments", String(Math.max(1, Math.min(16, Number(process.env.YTDLP_CONCURRENT_FRAGMENTS || 8)))),
       "--remux-video", "mp4", "--merge-output-format", "mp4",
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s",
@@ -188,7 +188,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
     child.on("close", code => {
       if (code !== 0) return reject(new Error("yt-dlp failed (exit " + code + "): " + stderr.slice(-1600)));
       const paths = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-      const filePath = paths.find(line => line.startsWith("/") && !line.includes("|"));
+      const filePath = paths.map(line => line.replace(/^\\[download\\]\\s*/, "")).find(line => line.startsWith("/") && !line.includes("|"));
       if (!filePath) return reject(new Error("yt-dlp finished but did not report the downloaded file path."));
       resolve(filePath);
     });
@@ -211,6 +211,7 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
     return { path: filePath, size, filename: filePath.split("/").pop(), metadata, downloader: "yt-dlp" };
   } catch (error) {
     ytError = error;
+    for (const name of readdirSync(directory)) if (name.startsWith(stem)) { try { unlinkSync(join(directory, name)); } catch {} }
     console.warn("[BEGG] yt-dlp failed; trying Xfeed direct/HLS fallback:", error.message);
     try {
       return await fallbackDownloadVideo(video, directory, onProgress);

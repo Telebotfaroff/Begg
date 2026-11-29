@@ -73,10 +73,11 @@ jobs:
                   (Path("capture") / f"ltbl-{list_name}-p2.json").write_text(response.text, encoding="utf-8")
 
           video_html = Path("capture/video-page.html").read_text(encoding="utf-8") if Path("capture/video-page.html").exists() else ""
-          hls_match = re.search(r'window\\.EMBED_URL\\s*=\\s*"([^"]+)"', video_html)
-          if hls_match:
-              response = session.get(hls_match.group(1), timeout=30)
-              print(f"HLS manifest: HTTP {response.status_code}, {len(response.content)} bytes, {hls_match.group(1)}")
+          marker = 'window.EMBED_URL = "'
+          hls_url = video_html.split(marker, 1)[1].split('"', 1)[0] if marker in video_html else ""
+          if hls_url:
+              response = session.get(hls_url, timeout=30)
+              print(f"HLS manifest: HTTP {response.status_code}, {len(response.content)} bytes, {hls_url}")
               if response.ok:
                   (Path("capture/video-main.m3u8")).write_text(response.text, encoding="utf-8")
 

@@ -73,7 +73,7 @@ async function runSearch(ctx, query) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
       return;
     }
-    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.total || result.videos.length, index: 0 });
+    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.videos.length, index: 0 });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {
@@ -92,7 +92,14 @@ async function startDownload(ctx, index) {
   const downloadTask = downloadQueue.add(async () => {
     await ctx.api.editMessageText(chatId, status.message_id, "⬇️ Resolving video and downloading to Colab…");
     const details = await xfeed.getVideo(video);
-    const file = await downloadVideo(details, storage);
+    const file = await downloadVideo(details, storage, async (current, total) => {
+      const now = Date.now();
+      if (now - (ctx.state?.lastDownloadUpdate || 0) < 2500 && current < total) return;
+      ctx.state = { ...(ctx.state || {}), lastDownloadUpdate: now };
+      const percent = total ? Math.floor(current * 100 / total) : 0;
+      await ctx.api.editMessageText(ctx.chat.id, status.message_id,
+        "⬇️ Downloading… " + percent + "%\\n" + formatBytes(current) + " / " + formatBytes(total)).catch(() => {});
+    });
     return { details, file };
   });
 

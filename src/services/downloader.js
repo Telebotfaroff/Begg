@@ -154,7 +154,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
 
 function runYtDlp(video, outputBase, maxBytes, onProgress) {
   return new Promise((resolve, reject) => {
-    const target = video.webpageUrl || video.url || video.pageUrl || video.directUrl || video.hlsUrl;
+    const target = video.directUrl || video.hlsUrl || video.webpageUrl || video.url || video.pageUrl;
     if (!target) return reject(new Error("No Xfeed page or media URL is available for yt-dlp."));
     const args = [
       "--no-playlist", "--no-warnings", "--newline", "--progress",

@@ -80,7 +80,7 @@ async function startDownload(ctx, index) {
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
-      if (now - lastUpdate < 1800) return;
+      if (now - lastUpdate < 4000) return;
       lastUpdate = now;
       const elapsed = (now - startedAt) / 1000;
       const message = progressMessage({
@@ -109,7 +109,7 @@ async function startDownload(ctx, index) {
           thumbnail: details.thumbnail,
           onProgress: async (current, total) => {
             const now = Date.now();
-            if (now - lastUpdate < 1800 && current < total) return;
+            if (now - lastUpdate < 4000 && current < total) return;
             const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
             const elapsed = (now - uploadStarted) / 1000;
             const actualTotal = total || file.size;

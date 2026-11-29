@@ -93,13 +93,16 @@ async function startDownload(ctx, index) {
     await ctx.api.editMessageText(chatId, status.message_id, "⬇️ Resolving video and downloading to Colab…");
     const details = await xfeed.getVideo(video);
     let lastDownloadUpdate = 0;
-    const file = await downloadVideo(details, storage, async (current, total) => {
+    const file = await downloadVideo(details, storage, async ({ current, total, unit }) => {
       const now = Date.now();
       if (now - lastDownloadUpdate < 2500) return;
       lastDownloadUpdate = now;
       const percent = total ? Math.floor(current * 100 / total) : 0;
+      const progressText = unit === "time"
+        ? Math.floor(current / 60) + ":" + String(current % 60).padStart(2, "0") + " / " + Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0")
+        : formatBytes(current) + " / " + (total ? formatBytes(total) : "unknown");
       await ctx.api.editMessageText(chatId, status.message_id,
-        "⬇️ Downloading… " + percent + "%\n" + formatBytes(current) + " / " + formatBytes(total)).catch(() => {});
+        "⬇️ Downloading… " + (total ? percent + "%" : "") + "\n" + progressText).catch(() => {});
     });
     return { details, file };
   });

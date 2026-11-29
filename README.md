@@ -9,9 +9,9 @@ A Telegram-first Xfeed search and download bot. The bot UI and provider run on N
 - Xfeed search and autocomplete provider
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
-- Parallel aria2 downloads (up to 8 connections) for direct MP4 sources that advertise HTTP byte ranges
-- Axios single-stream fallback when byte-range support is unavailable
-- FFmpeg stream-copy/remux for HLS sources
+- yt-dlp primary downloader for Xfeed pages and media URLs
+- Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through yt-dlp
+- Custom aria2/Axios/FFmpeg Xfeed downloader retained as automatic fallback
 - Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
 - WZGram MTProto upload using API ID, API Hash and Bot Token
 - One download worker and one upload worker; downloading overlaps an active upload
@@ -21,7 +21,7 @@ A Telegram-first Xfeed search and download bot. The bot UI and provider run on N
 
 Open BEGG_Colab.ipynb from the repository. Add BOT_TOKEN, API_ID and API_HASH when prompted, run setup, then start the bot.
 
-The setup installs Node.js dependencies, FFmpeg and aria2. WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt.
+The setup installs Node.js dependencies, yt-dlp, FFmpeg and aria2. WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt.
 
 ## Local setup
 
@@ -29,6 +29,7 @@ The setup installs Node.js dependencies, FFmpeg and aria2. WZGram requires Pytho
 npm install
 python -m pip install -r requirements-wzgram.txt
 sudo apt-get update && sudo apt-get install -y ffmpeg aria2
+python -m pip install -U yt-dlp
 cp .env.example .env
 # Fill BOT_TOKEN, API_ID and API_HASH in .env
 npm start
@@ -45,11 +46,12 @@ npm start
 | DOWNLOAD_DIR | No | Temporary download directory |
 | MAX_DOWNLOAD_MB | No | Maximum download size, default 1800 |
 | SEARCH_RESULT_LIMIT | No | Result cards retained, default 10 |
-| DOWNLOAD_CONNECTIONS | No | aria2 parallel connections, default 8 |
+| YTDLP_CONCURRENT_FRAGMENTS | No | yt-dlp concurrent media fragments, default 8 (max 16) |
+| DOWNLOAD_CONNECTIONS | No | aria2 fallback parallel connections, default 8 |
 
 ## Runtime flow
 
-Search → result card → Download → resolve video page → parallel/direct or HLS download into Colab storage → WZGram upload → remove temporary file after successful upload.
+Search → result card → Download → resolve video page → yt-dlp download into Colab storage (custom Xfeed direct/HLS fallback) → WZGram upload → remove temporary file after successful upload.
 
 A failed upload leaves the temporary file for recovery. Colab's ephemeral runtime storage is cleared when the runtime is discarded.
 

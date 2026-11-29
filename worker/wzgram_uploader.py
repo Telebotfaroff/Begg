@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sys
@@ -9,7 +10,7 @@ from wzgram import Client
 def emit(event, **values):
     print(json.dumps({"event": event, **values}, ensure_ascii=False), flush=True)
 
-def progress(current, total, job_id):
+async def progress(current, total, job_id):
     emit("progress", job_id=job_id, current=current, total=total)
 
 def prepare_thumbnail(url):
@@ -23,7 +24,8 @@ def prepare_thumbnail(url):
         if len(data) > 4 * 1024 * 1024:
             return None, None
         from PIL import Image
-        image = Image.open(__import__("io").BytesIO(data)).convert("RGB")
+        from io import BytesIO
+        image = Image.open(BytesIO(data)).convert("RGB")
         image.thumbnail((320, 320))
         handle = tempfile.NamedTemporaryFile(prefix="begg-thumb-", suffix=".jpg", delete=False)
         temp_path = handle.name
@@ -40,14 +42,14 @@ def prepare_thumbnail(url):
                 pass
         return None, None
 
-def main():
+async def main():
     app = Client(
         os.environ.get("WZGRAM_SESSION_NAME", "begg_wzgram"),
         api_id=int(os.environ["API_ID"]),
         api_hash=os.environ["API_HASH"],
         bot_token=os.environ["BOT_TOKEN"]
     )
-    app.start()
+    await app.start()
     emit("ready")
     try:
         for line in sys.stdin:
@@ -58,12 +60,12 @@ def main():
             thumb_path = None
             try:
                 thumb, thumb_path = prepare_thumbnail(job.get("thumbnail"))
-                sent = app.send_video(
+                sent = await app.send_video(
                     chat_id=int(job["chatId"]), video=job["path"],
                     caption=job.get("caption", ""), supports_streaming=True,
-                    duration=int(job.get("duration") or 0) or None,
-                    width=int(job.get("width") or 0) or None,
-                    height=int(job.get("height") or 0) or None,
+                    duration=int(job.get("duration") or 0),
+                    width=int(job.get("width") or 0),
+                    height=int(job.get("height") or 0),
                     thumb=thumb,
                     progress=progress, progress_args=(job_id,)
                 )
@@ -77,11 +79,11 @@ def main():
                     except OSError:
                         pass
     finally:
-        app.stop()
+        await app.stop()
 
 if __name__ == "__main__":
     try:
-        main()
+        asyncio.run(main())
     except Exception as exc:
         emit("fatal", error=str(exc), traceback=traceback.format_exc(limit=5))
         raise

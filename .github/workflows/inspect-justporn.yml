@@ -43,7 +43,7 @@ jobs:
                   if tag in ("iframe", "source", "video") and (a.get("src") or a.get("data-src")):
                       self.media.append((tag, a.get("src") or a.get("data-src")))
 
-          pages = [("homepage.html", BASE), ("video-page.html", VIDEO)]
+          pages = [("homepage.html", BASE), ("search-asia-vargas.html", urljoin(BASE, "search/asia-vargas/")), ("video-page.html", VIDEO)]
           html_docs = {}
           for filename, url in pages:
               response = session.get(url, timeout=45)

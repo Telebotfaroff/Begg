@@ -105,7 +105,7 @@ async function startDownload(ctx, index, options = {}) {
       "JustPorn" + " video-page resolution timed out."
     );
     if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
-    console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "yt-dlp",
+    console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "aria2/axios",
       "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
     await ctx.api.editMessageText(chatId, status.message_id,
       "🟠 <b>BEGG · MEDIA FOUND</b>\n\n📄 <b>" + title + "</b>\n\n🔗 Media URL extracted. Checking server range support and starting download…",

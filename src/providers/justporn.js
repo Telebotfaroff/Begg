@@ -51,8 +51,9 @@ function extractObjectAfter(html, marker) {
 
 function jsString(objectText, key) {
   if (!objectText) return "";
-  const match = objectText.match(new RegExp("(?:^|[,\\s])" + key + "\\s*:\\s*(['\\"])(.*?)\\1", "s"));
-  return match ? match[2].replace(/\\(['"\\])/g, "$1") : "";
+  const single = objectText.match(new RegExp(key + "\\s*:\\s*'([^']*)'"));
+  const double = objectText.match(new RegExp(key + '\\s*:\\s*"([^"]*)"'));
+  return single?.[1] || double?.[1] || "";
 }
 
 function parseCards(html, limit) {

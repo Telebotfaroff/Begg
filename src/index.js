@@ -93,7 +93,7 @@ async function startDownload(ctx, index) {
     return { details, file, startedAt };
   });
 
-  downloadTask.then(async ({ details, file }) => {
+  downloadTask.then(async ({ details, file, startedAt }) => {
     try {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();

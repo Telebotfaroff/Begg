@@ -103,7 +103,7 @@ async function startDownload(ctx, index) {
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
         status: "Downloading to Colab",
-        detail: "Source: " + (session.source === "justporn" ? "JustPorn" : "Xfeed") + " · Engine: yt-dlp with automatic fallback"
+        detail: "Source: " + (session.source === "justporn" ? "JustPorn" : "Xfeed") + " · Engine: " + (session.source === "justporn" ? "aria2 multi-connection (up to 16)" : "yt-dlp with automatic fallback")
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     });

@@ -27,6 +27,14 @@ const makeBar = (index, count) => new InlineKeyboard()
   .text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row()
   .text("⬇️ Download", "download:" + index);
 
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function showResult(chatId, messageId, index) {
   const state = sessions.get(chatId);
   if (!state?.videos.length) return;
@@ -87,9 +95,32 @@ async function startDownload(ctx, index) {
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
     const provider = session.source === "justporn" ? justPorn : xfeed;
-    const details = await provider.getVideo(video);
+    console.log("[BEGG] Resolving", session.source, "video:", video.id, video.url || "");
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "🔎 <b>BEGG · RESOLVING VIDEO</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🌐 Fetching the video page and extracting its media URL…",
+      { parse_mode: "HTML" }).catch(() => {});
+    const details = await withTimeout(
+      provider.getVideo(video),
+      session.source === "justporn" ? 45000 : 60000,
+      (session.source === "justporn" ? "JustPorn" : "Source") + " video-page resolution timed out."
+    );
+    if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
+    console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "yt-dlp",
+      "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "🟠 <b>BEGG · MEDIA FOUND</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🔗 Media URL extracted. Checking server range support and starting download…",
+      { parse_mode: "HTML" }).catch(() => {});
     let lastUpdate = 0;
-    const file = await downloadVideo(details, storage, async progress => {
+    const file = await withTimeout(downloadVideo(details, storage, async progress => {
+      if (progress.stage) {
+        const stageText = progress.stage === "checking-range" ? "Checking whether the media server supports parallel byte-range downloads…" :
+          progress.stage === "starting-aria2" ? "Starting aria2 multi-connection download…" :
+          progress.stage === "single-stream" ? "Server does not support byte ranges. Starting direct stream…" : "Connecting to media server…";
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "🟠 <b>BEGG · PREPARING MEDIA TRANSFER</b>\\n\\n📄 <b>" + title + "</b>\\n\\n" + stageText,
+          { parse_mode: "HTML" }).catch(() => {});
+        return;
+      }
       const now = Date.now();
       if (now - lastUpdate < 4000) return;
       lastUpdate = now;
@@ -106,7 +137,7 @@ async function startDownload(ctx, index) {
         detail: "Source: " + (session.source === "justporn" ? "JustPorn" : "Xfeed") + " · Engine: " + (session.source === "justporn" ? "aria2 multi-connection (up to 16)" : "yt-dlp with automatic fallback")
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
-    });
+    }), 30 * 60 * 1000, "Download timed out after 30 minutes.");
 
     const downloadFinishedAt = Date.now();
     await ctx.api.editMessageText(chatId, status.message_id,

@@ -14,7 +14,7 @@ const parseBytes = value => {
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
-function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, referer = "https://xfeed.com/") {
+function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, referer = "https://www.justporn.com/") {
   return new Promise((resolve, reject) => {
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
@@ -62,7 +62,7 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes) {
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", [
       "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
-      "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: https://xfeed.com/\\r\\n",
+      "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: https://www.justporn.com/\\r\\n",
       "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-fs", String(maxBytes), outputPath
     ], { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
@@ -117,7 +117,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       onProgress({ stage: "checking-range" });
       console.log("[BEGG] Checking JustPorn media server byte-range support…");
       try {
-        const head = await axios.head(video.directUrl, { timeout: 10000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
+        const head = await axios.head(video.directUrl, { timeout: 10000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://www.justporn.com/" }, validateStatus: status => status >= 200 && status < 500 });
         const length = Number(head.headers["content-length"] || 0);
         let ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -128,7 +128,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           try {
             const probe = await axios.get(video.directUrl, {
               responseType: "stream", timeout: 8000,
-              headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", Range: "bytes=0-0" },
+              headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://www.justporn.com/", Range: "bytes=0-0" },
               validateStatus: status => status >= 200 && status < 500
             });
             ranges = probe.status === 206;
@@ -143,11 +143,11 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       if (useAria2) {
         console.log("[BEGG] Byte ranges supported; starting aria2 with", process.env.DOWNLOAD_CONNECTIONS || "8", "connections.");
         onProgress({ stage: "starting-aria2" });
-        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video.referer || "https://xfeed.com/");
+        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video.referer || "https://www.justporn.com/");
       } else {
         console.log("[BEGG] Byte ranges unavailable; using single HTTP stream.");
         onProgress({ stage: "single-stream" });
-        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" } });
+        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://www.justporn.com/" } });
         const length = Number(response.headers["content-length"] || 0);
         if (length && length > maxBytes) { response.data.destroy(); throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }
         let received = 0, lastUpdate = 0, lastBytes = 0, lastAt = Date.now();

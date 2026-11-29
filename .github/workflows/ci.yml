@@ -1,4 +1,4 @@
-name: BEGG CI
+name: BEGG CI # Justp provider checks
 on:
   push:
     branches: [main, Justp]

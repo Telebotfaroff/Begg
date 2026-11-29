@@ -30,6 +30,8 @@ Telegram commands:
 
 - `/search keyword` — search Xfeed
 - `/justporn keyword` — search JustPorn
+- `/categories` — browse categories and select videos for bulk download
+- `/models` — browse models and select videos for bulk download
 - `/start` — open the bot
 - `/help` — show commands
 

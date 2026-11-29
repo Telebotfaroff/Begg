@@ -71,26 +71,46 @@ async function startDownload(ctx, index) {
   const video = sessions.get(chatId)?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
-  const status = await ctx.reply("🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + escapeHtml(String(video.title).slice(0, 180)) + "</b>\n\n⏳ Waiting for the download worker…", { parse_mode: "HTML" });
+  const title = escapeHtml(String(video.title).slice(0, 180));
+  const status = await ctx.reply(
+    "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
+    { parse_mode: "HTML" }
+  );
 
   const downloadTask = downloadQueue.add(async () => {
     const startedAt = Date.now();
-    await ctx.api.editMessageText(chatId, status.message_id, "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + escapeHtml(String(video.title).slice(0, 180)) + "</b>\n\n🌐 Resolving source and checking media streams…", { parse_mode: "HTML" });
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
+      { parse_mode: "HTML" });
     const details = await xfeed.getVideo(video);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
       if (now - lastUpdate < 4000) return;
       lastUpdate = now;
-      const elapsed = (now - startedAt) / 1000;
       const message = progressMessage({
-        phase: "download", filename: (String(details.title || video.title).slice(0, 100) + ".mp4"),
-        current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated, speed: progress.speed || 0,
-        eta: progress.eta, elapsed, detail: "Source: Xfeed • Storage: Colab"
+        phase: "download",
+        filename: String(details.title || video.title).slice(0, 100) + ".mp4",
+        current: progress.current,
+        total: progress.total,
+        totalEstimated: !!progress.totalEstimated,
+        speed: progress.speed || 0,
+        eta: progress.eta,
+        elapsed: (now - startedAt) / 1000,
+        status: "Downloading to Colab",
+        detail: "Source: Xfeed · Engine: yt-dlp with automatic fallback"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     });
-    const downloadFinishedAt = Date.now();\n    await ctx.api.editMessageText(chatId, status.message_id,\n      "✅ <b>DOWNLOAD COMPLETE</b>\\n\\n📄 <b>" + escapeHtml(file.filename) + "</b>\\n📦 <b>Verified size:</b> " + formatBytes(file.size) +\n      "\\n⏳ Waiting for Telegram upload worker…", { parse_mode: "HTML" }).catch(() => {});\n    return { details, file, startedAt, downloadFinishedAt };
+
+    const downloadFinishedAt = Date.now();
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
+      "</b>\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
+      "\n⏱ <b>Download time:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
+      "\n\n⏳ Waiting for Telegram upload worker…",
+      { parse_mode: "HTML" }).catch(() => {});
+    return { details, file, startedAt, downloadFinishedAt };
   });
 
   downloadTask.then(async ({ details, file, startedAt, downloadFinishedAt }) => {
@@ -99,51 +119,73 @@ async function startDownload(ctx, index) {
         const uploadStarted = Date.now();
         let lastUpdate = 0, lastBytes = 0, lastAt = uploadStarted;
         await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
-          phase: "upload", filename: file.filename, current: 0, total: file.size,
-          speed: 0, eta: null, elapsed: 0, detail: "Download complete • WZGram MTProto"
+          phase: "upload",
+          filename: file.filename,
+          current: 0,
+          total: file.size,
+          speed: 0,
+          eta: null,
+          elapsed: 0,
+          status: "Starting Telegram transfer",
+          detail: "Destination: Telegram · Transport: WZGram MTProto"
         }), { parse_mode: "HTML" }).catch(() => {});
+
         await uploader.upload({
-          chatId, path: file.path, caption: details.title,
+          chatId,
+          path: file.path,
+          caption: details.title,
           duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
-          width: details.width || file.metadata?.width, height: details.height || file.metadata?.height,
+          width: details.width || file.metadata?.width,
+          height: details.height || file.metadata?.height,
           thumbnail: details.thumbnail,
           onProgress: async (current, total) => {
             const now = Date.now();
             if (now - lastUpdate < 4000 && current < total) return;
             const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
-            const elapsed = (now - uploadStarted) / 1000;
             const actualTotal = total || file.size;
             const message = progressMessage({
-              phase: "upload", filename: file.filename, current, total: actualTotal,
-              speed, eta: speed > 0 ? (actualTotal - current) / speed : null,
-              elapsed, status: "Transferring to Telegram", detail: "WZGram MTProto · Colab temporary storage"
+              phase: "upload",
+              filename: file.filename,
+              current,
+              total: actualTotal,
+              speed,
+              eta: speed > 0 ? Math.max(0, actualTotal - current) / speed : null,
+              elapsed: (now - uploadStarted) / 1000,
+              status: "Transferring to Telegram",
+              detail: "WZGram MTProto · Colab temporary storage"
             });
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
-            lastUpdate = now; lastBytes = current; lastAt = now;
+            lastUpdate = now;
+            lastBytes = current;
+            lastAt = now;
           }
         });
+
+        const uploadFinishedAt = Date.now();
         unlinkSync(file.path);
         await ctx.api.editMessageText(chatId, status.message_id,
-          "✅ <b>UPLOAD COMPLETE</b>\n\n📁 <b>File:</b> " + file.filename +
-          "\n📦 <b>Size:</b> " + formatBytes(file.size) +
-          "\n⏱ <b>Download time:</b> " + formatDuration((uploadStarted - startedAt) / 1000) +
-          "\n🧹 <b>Storage:</b> Temporary file cleaned",
+          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
+          "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
+          "\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
+          "\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
+          "\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
+          "\n\n🧹 <b>Colab storage:</b> Temporary file removed",
           { parse_mode: "HTML" });
       });
     } catch (error) {
       console.error("Upload failed:", error);
       await ctx.api.editMessageText(chatId, status.message_id,
-        "❌ <b>UPLOAD FAILED</b>\n\n📁 <b>File:</b> " + file.filename +
-        "\n📦 <b>Size:</b> " + formatBytes(file.size) +
-        "\n💾 <b>File retained:</b> " + file.path +
-        "\n\n<code>" + String(error.message).slice(0, 500) + "</code>",
+        "❌ <b>BEGG · UPLOAD FAILED</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
+        "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
+        "\n💾 <b>File retained:</b> <code>" + escapeHtml(file.path) + "</code>" +
+        "\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
         { parse_mode: "HTML" }).catch(() => {});
     }
   }).catch(async error => {
     console.error("Download failed:", error);
     await ctx.api.editMessageText(chatId, status.message_id,
-      "❌ <b>DOWNLOAD FAILED</b>\n\n📁 " + String(video.title).slice(0, 180) +
-      "\n\n<code>" + String(error.message).slice(0, 500) + "</code>",
+      "❌ <b>BEGG · DOWNLOAD FAILED</b>\n\n📄 <b>" + title + "</b>" +
+      "\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
       { parse_mode: "HTML" }).catch(() => {});
   });
 }

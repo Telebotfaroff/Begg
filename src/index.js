@@ -53,7 +53,7 @@ async function showResult(chatId, messageId, index) {
 async function runSearch(ctx, query, source = "xfeed") {
   const provider = source === "justporn" ? justPorn : xfeed;
   const sourceLabel = source === "justporn" ? "JustPorn" : "Xfeed";
-  const status = await ctx.reply("🔎 Searching ${sourceLabel}…");
+  const status = await ctx.reply("🔎 Searching " + sourceLabel + "…");
   try {
     const result = await provider.search(query, 1, resultLimit);
     if (!result.videos.length) {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { formatBytes, escapeHtml, videoCaption } from "../src/utils/format.js";
 
 test("formats byte sizes", () => {
-  assert.equal(formatBytes(1024), "1.0 KB");
-  assert.equal(formatBytes(1024 * 1024), "1.0 MB");
+  assert.equal(formatBytes(1024), "1.00 KB");
+  assert.equal(formatBytes(1024 * 1024), "1.00 MB");
 });
 
 test("escapes HTML in video metadata", () => {

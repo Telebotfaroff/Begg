@@ -13,7 +13,6 @@ A JustPorn-only Telegram video search, bulk-download and delivery bot. The bot U
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
 - JustPorn video-page resolver with direct MP4 quality extraction
-- Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through 
 - aria2 multi-connection downloader with Axios/FFmpeg fallback
 - Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
 - WZGram MTProto upload using API ID, API Hash and Bot Token
@@ -42,7 +41,6 @@ The setup installs Node.js dependencies, FFmpeg and aria2. WZGram requires Pytho
 npm install
 python -m pip install -r requirements-wzgram.txt
 sudo apt-get update && sudo apt-get install -y ffmpeg aria2
-python -m pip install -U 
 cp .env.example .env
 # Fill BOT_TOKEN, API_ID and API_HASH in .env
 npm start
@@ -59,7 +57,6 @@ npm start
 | DOWNLOAD_DIR | No | Temporary download directory |
 | MAX_DOWNLOAD_MB | No | Maximum download size, default 1800 |
 | SEARCH_RESULT_LIMIT | No | Result cards retained, default 10 |
-| YTDLP_CONCURRENT_FRAGMENTS | No |  concurrent media fragments, default 8 (max 16) |
 | DOWNLOAD_CONNECTIONS | No | aria2 fallback parallel connections, default 8 |
 
 ## Runtime flow

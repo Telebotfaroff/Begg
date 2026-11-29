@@ -58,7 +58,7 @@ export function progressMessage({
     "🕒 <b>Elapsed:</b> " + formatDuration(elapsed)
   ];
   if (detail) lines.push("", "🔧 " + escapeHtml(detail));
-  return lines.filter(Boolean).join("\n");
+  return lines.join("\n");
 }
 
 export function videoCaption(video, index, total) {

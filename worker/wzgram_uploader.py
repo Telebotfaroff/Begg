@@ -51,7 +51,11 @@ async def main():
     missing = [key for key in required if not os.environ.get(key)]
     if missing:
         raise RuntimeError("Missing environment variables: " + ", ".join(missing))
-    # Conservative defaults for bot-account big-file uploads to reduce FloodWaits.\n    os.environ.setdefault("WZGRAM_UPLOAD_POOL_BOT", "3")\n    os.environ.setdefault("WZGRAM_UPLOAD_RATE_BOT", "12")\n    log("Upload tuning: bot pool=" + os.environ["WZGRAM_UPLOAD_POOL_BOT"] + ", rate=" + os.environ["WZGRAM_UPLOAD_RATE_BOT"])\n    log("Import successful; creating WZGram client.")
+    # Conservative defaults for bot-account big-file uploads to reduce FloodWaits.
+    os.environ.setdefault("WZGRAM_UPLOAD_POOL_BOT", "3")
+    os.environ.setdefault("WZGRAM_UPLOAD_RATE_BOT", "12")
+    log("Upload tuning: bot pool=" + os.environ["WZGRAM_UPLOAD_POOL_BOT"] + ", rate=" + os.environ["WZGRAM_UPLOAD_RATE_BOT"])
+    log("Import successful; creating WZGram client.")
     app = Client(
         os.environ.get("WZGRAM_SESSION_NAME", "begg_wzgram"),
         api_id=int(os.environ["API_ID"]),

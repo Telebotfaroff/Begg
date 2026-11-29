@@ -112,9 +112,22 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       try {
         const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
         const length = Number(head.headers["content-length"] || 0);
-        const ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
+        let ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
         if (head.status >= 400) throw new Error("Source returned HTTP " + head.status);
+        // Some CDNs omit Accept-Ranges even though byte ranges work. Verify with
+        // a one-byte request before giving up on parallel downloading.
+        if (!ranges) {
+          try {
+            const probe = await axios.get(video.directUrl, {
+              responseType: "stream", timeout: 15000,
+              headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", Range: "bytes=0-0" },
+              validateStatus: status => status >= 200 && status < 500
+            });
+            ranges = probe.status === 206;
+            probe.data.destroy();
+          } catch {}
+        }
         if (!ranges) useAria2 = false;
       } catch (error) {
         if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;

@@ -197,7 +197,7 @@ async function startDownload(ctx, index) {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> to begin.", { parse_mode: "HTML" });
+  await ctx.reply("🎬 <b>BEGG · Justp</b>\nSearch videos and receive them directly in Telegram.\n\n<code>/search keyword</code> — Xfeed\n<code>/justporn keyword</code> — JustPorn\n<code>/help</code> — show commands", { parse_mode: "HTML" });
 });
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -213,7 +213,7 @@ bot.command("justporn", async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/start — open BEGG");
+  await ctx.reply("🎬 BEGG · Justp commands\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/start — open bot\n/help — show commands");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
@@ -245,6 +245,12 @@ console.log("[BEGG] Initializing Telegram MTProto uploader…");
 try {
   await uploader.start();
   console.log("[BEGG] Initializing Telegram Bot API polling…");
+  await bot.api.setMyCommands([
+    { command: "start", description: "Open BEGG" },
+    { command: "search", description: "Search Xfeed videos" },
+    { command: "justporn", description: "Search JustPorn videos" },
+    { command: "help", description: "Show available commands" }
+  ]);
   const me = await bot.api.getMe();
   console.log("[BEGG] Bot authenticated: @" + me.username + " (ID " + me.id + ")");
   console.log("[BEGG] Long polling started. Send /start to the bot.");

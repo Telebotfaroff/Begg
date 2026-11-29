@@ -127,6 +127,8 @@ export class JustPornProvider {
       ...video, id: String(flash.video_id || video.id), title,
       duration: displayDuration(durationValue), durationSeconds: durationSeconds(durationValue) || video.durationSeconds || 0,
       thumbnail: absolute(thumbnail), directUrl: qualities[0]?.url || absolute(jsonLd.contentUrl), hlsUrl: "",
+      // The signed MP4 is hosted by JustPorn's player; use its page as the HTTP Referer.
+      referer: target, downloadStrategy: "aria2",
       qualities, width: Number(flash.player_width) || undefined, height: Number(flash.player_height) || undefined,
       tags: String(flash.video_tags || "").split(",").map(x => x.trim()).filter(Boolean),
       models: String(flash.video_models || "").split(",").map(x => x.trim()).filter(Boolean),

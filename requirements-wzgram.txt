@@ -1,0 +1,2 @@
+# WZGram 3.1.6 pinned to the verified upstream commit.
+git+https://github.com/rjriajul/wzgram.git@016ce19ef7136c3d8423bae26e5b3d4cd972bb44

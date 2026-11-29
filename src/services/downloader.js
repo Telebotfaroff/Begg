@@ -109,8 +109,10 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
   try {
     if (video.directUrl) {
       let useAria2 = true;
+      onProgress({ stage: "checking-range" });
+      console.log("[BEGG] Checking JustPorn media server byte-range support…");
       try {
-        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
+        const head = await axios.head(video.directUrl, { timeout: 10000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
         const length = Number(head.headers["content-length"] || 0);
         let ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -120,7 +122,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         if (!ranges) {
           try {
             const probe = await axios.get(video.directUrl, {
-              responseType: "stream", timeout: 15000,
+              responseType: "stream", timeout: 8000,
               headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", Range: "bytes=0-0" },
               validateStatus: status => status >= 200 && status < 500
             });
@@ -134,8 +136,12 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         useAria2 = false;
       }
       if (useAria2) {
+        console.log("[BEGG] Byte ranges supported; starting aria2 with", process.env.DOWNLOAD_CONNECTIONS || "8", "connections.");
+        onProgress({ stage: "starting-aria2" });
         await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video.referer || "https://xfeed.com/");
       } else {
+        console.log("[BEGG] Byte ranges unavailable; using single HTTP stream.");
+        onProgress({ stage: "single-stream" });
         const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" } });
         const length = Number(response.headers["content-length"] || 0);
         if (length && length > maxBytes) { response.data.destroy(); throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }

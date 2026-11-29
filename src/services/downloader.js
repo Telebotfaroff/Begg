@@ -74,7 +74,7 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes) {
           const elapsed = Math.max(0.25, (now - lastAt) / 1000);
           const estimatedTotal = durationSeconds > 0 && currentTime > 0 ? currentBytes * durationSeconds / currentTime : 0;
           const eta = speed > 0 && estimatedTotal > currentBytes ? (estimatedTotal - currentBytes) / speed : null;
-          onProgress({ current: currentBytes, total: estimatedTotal, speed, eta, currentTime, totalTime: durationSeconds, unit: "bytes" });
+          onProgress({ current: currentBytes, total: estimatedTotal, totalEstimated: estimatedTotal > 0, speed, eta, currentTime, totalTime: durationSeconds, unit: "bytes" });
           lastBytes = currentBytes; lastAt = now;
         }
       }

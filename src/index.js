@@ -17,6 +17,7 @@ const uploader = new WzgramUploader();
 const downloadQueue = new PQueue({ concurrency: 1 });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
+const catalogSessions = new Map();
 const storage = process.env.DOWNLOAD_DIR || "/content/begg-storage";
 const resultLimit = Math.max(1, Math.min(10, Number(process.env.SEARCH_RESULT_LIMIT || 10)));
 const allowedUsers = new Set((process.env.ALLOWED_USERS || "").split(",").map(v => v.trim()).filter(Boolean));
@@ -77,12 +78,12 @@ async function runSearch(ctx, query, source = "xfeed") {
   }
 }
 
-async function startDownload(ctx, index) {
+async function startDownload(ctx, index, options = {}) {
   const chatId = ctx.chat.id;
-  const session = sessions.get(chatId);
+  const session = options.session || sessions.get(chatId);
   const video = session?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
-  await ctx.answerCallbackQuery({ text: "Download queued" });
+  if (options.ack !== false) await ctx.answerCallbackQuery({ text: "Download queued" });
   const title = escapeHtml(String(video.title).slice(0, 180));
   const status = await ctx.reply(
     "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
@@ -226,9 +227,169 @@ async function startDownload(ctx, index) {
   });
 }
 
+
+const CATALOG_PAGE_SIZE = 8;
+const catalogPageCount = state => Math.max(1, Math.ceil((state.entries?.length || 0) / CATALOG_PAGE_SIZE));
+
+function catalogKeyboard(state) {
+  const kb = new InlineKeyboard();
+  if (state.mode === "directory") {
+    const pageCount = catalogPageCount(state);
+    const start = state.page * CATALOG_PAGE_SIZE;
+    for (let i = start; i < Math.min(start + CATALOG_PAGE_SIZE, state.entries.length); i++) {
+      const item = state.entries[i];
+      kb.text((item.title || "Untitled").slice(0, 48), "catalog:open:" + i).row();
+    }
+    kb.text("⬅️", "catalog:dirprev").text((state.page + 1) + "/" + pageCount, "catalog:noop").text("➡️", "catalog:dirnext").row();
+    kb.text(state.kind === "categories" ? "Browse models" : "Browse categories",
+      state.kind === "categories" ? "catalog:models" : "catalog:categories").row();
+    return kb;
+  }
+
+  const start = state.viewPage * CATALOG_PAGE_SIZE;
+  for (let i = start; i < Math.min(start + CATALOG_PAGE_SIZE, state.videos.length); i++) {
+    const video = state.videos[i];
+    const selected = state.selected.has(i);
+    kb.text((selected ? "☑ " : "☐ ") + String(video.title || "Untitled").slice(0, 40), "catalog:toggle:" + i).row();
+  }
+  const pageCount = Math.max(1, Math.ceil(state.videos.length / CATALOG_PAGE_SIZE));
+  kb.text("Select page", "catalog:selectpage").text("Select all loaded", "catalog:selectall").row();
+  kb.text("Clear", "catalog:clear").text("Queue (" + state.selected.size + ")", "catalog:queue").row();
+  kb.text("⬅️", "catalog:vprev").text((state.viewPage + 1) + "/" + pageCount, "catalog:noop").text("➡️", "catalog:vnext").row();
+  if (state.hasNext) kb.text("Load next website page", "catalog:fetchnext").row();
+  kb.text("Back to list", "catalog:back").row();
+  return kb;
+}
+
+async function renderCatalog(ctx, state, edit = false) {
+  let body;
+  if (state.mode === "directory") {
+    body = "📚 <b>JustPorn " + (state.kind === "models" ? "Models" : "Categories") + "</b>\nChoose one to browse its videos.\n\n" +
+      "Items: <b>" + state.entries.length + "</b> · Page <b>" + (state.page + 1) + "/" + catalogPageCount(state) + "</b>";
+  } else {
+    const start = state.viewPage * CATALOG_PAGE_SIZE;
+    const visible = state.videos.slice(start, start + CATALOG_PAGE_SIZE);
+    body = "📂 <b>" + escapeHtml(state.title) + "</b>\n" +
+      "Website page: <b>" + state.sitePage + "</b> · Loaded videos: <b>" + state.videos.length + "</b>\n" +
+      "Selected: <b>" + state.selected.size + "</b>\n\n" +
+      visible.map((v, i) => (state.selected.has(start + i) ? "☑ " : "☐ ") + escapeHtml(String(v.title).slice(0, 90))).join("\n");
+    if (!visible.length) body += "\nNo videos found on this page.";
+    body += "\n\nTap a video button to toggle its selection. Queue selected videos when ready.";
+  }
+  const reply_markup = catalogKeyboard(state);
+  if (edit && state.messageId) {
+    await ctx.api.editMessageText(ctx.chat.id, state.messageId, body, { parse_mode: "HTML", reply_markup });
+  } else {
+    const sent = await ctx.reply(body, { parse_mode: "HTML", reply_markup });
+    state.messageId = sent.message_id;
+  }
+}
+
+async function openCatalog(ctx, kind) {
+  const status = await ctx.reply("🔎 Loading JustPorn " + kind + "…");
+  try {
+    const result = await justPorn.getDirectory(kind);
+    if (!result.entries.length) throw new Error("No " + kind + " were found.");
+    const state = { mode: "directory", kind: result.kind, entries: result.entries, page: 0, messageId: null };
+    catalogSessions.set(ctx.chat.id, state);
+    await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
+    await renderCatalog(ctx, state);
+  } catch (error) {
+    await ctx.api.editMessageText(ctx.chat.id, status.message_id, "❌ Could not load " + kind + ": " + escapeHtml(error.message), { parse_mode: "HTML" }).catch(() => {});
+  }
+}
+
+async function openCatalogItem(ctx, state, index) {
+  const item = state.entries[index];
+  if (!item) return ctx.answerCallbackQuery({ text: "That item is no longer available." });
+  await ctx.answerCallbackQuery({ text: "Loading videos…" });
+  await ctx.api.editMessageText(ctx.chat.id, state.messageId,
+    "🔎 Loading videos from <b>" + escapeHtml(item.title) + "</b>…", { parse_mode: "HTML" }).catch(() => {});
+  try {
+    const result = await justPorn.getCollection(state.kind, item.url, 1, 100);
+    const next = { mode: "videos", kind: state.kind, item, title: result.title || item.title,
+      collectionUrl: item.url, videos: result.videos, selected: new Set(), viewPage: 0,
+      sitePage: 1, hasNext: result.hasNext, messageId: state.messageId };
+    catalogSessions.set(ctx.chat.id, next);
+    await renderCatalog(ctx, next, true);
+  } catch (error) {
+    await ctx.api.editMessageText(ctx.chat.id, state.messageId,
+      "❌ Could not load videos: " + escapeHtml(error.message), { parse_mode: "HTML" }).catch(() => {});
+  }
+}
+
+async function handleCatalogCallback(ctx) {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const state = catalogSessions.get(ctx.chat.id);
+  const parts = ctx.callbackQuery.data.split(":");
+  const action = parts[1];
+  if (action === "noop") return ctx.answerCallbackQuery();
+  if (action === "categories" || action === "models") {
+    await ctx.answerCallbackQuery();
+    return openCatalog(ctx, action);
+  }
+  if (!state) return ctx.answerCallbackQuery({ text: "Open /categories or /models again." });
+  if (action === "open") return openCatalogItem(ctx, state, Number(parts[2]));
+  if (action === "dirprev" || action === "dirnext") {
+    const next = state.page + (action === "dirnext" ? 1 : -1);
+    if (next < 0 || next >= catalogPageCount(state)) return ctx.answerCallbackQuery({ text: "No more items." });
+    state.page = next;
+  } else if (state.mode === "videos") {
+    if (action === "toggle") {
+      const index = Number(parts[2]);
+      if (!Number.isInteger(index) || !state.videos[index]) return ctx.answerCallbackQuery({ text: "Video not found." });
+      state.selected.has(index) ? state.selected.delete(index) : state.selected.add(index);
+    } else if (action === "vprev" || action === "vnext") {
+      const max = Math.max(0, Math.ceil(state.videos.length / CATALOG_PAGE_SIZE) - 1);
+      const next = state.viewPage + (action === "vnext" ? 1 : -1);
+      if (next < 0 || next > max) return ctx.answerCallbackQuery({ text: "No more videos." });
+      state.viewPage = next;
+    } else if (action === "selectpage") {
+      const start = state.viewPage * CATALOG_PAGE_SIZE;
+      for (let i = start; i < Math.min(start + CATALOG_PAGE_SIZE, state.videos.length); i++) state.selected.add(i);
+    } else if (action === "selectall") {
+      for (let i = 0; i < state.videos.length; i++) state.selected.add(i);
+    } else if (action === "clear") {
+      state.selected.clear();
+    } else if (action === "fetchnext") {
+      if (!state.hasNext) return ctx.answerCallbackQuery({ text: "No more website pages." });
+      await ctx.answerCallbackQuery({ text: "Fetching next website page…" });
+      try {
+        const result = await justPorn.getCollection(state.kind, state.collectionUrl, state.sitePage + 1, 100);
+        const seen = new Set(state.videos.map(v => String(v.id)));
+        for (const video of result.videos) if (!seen.has(String(video.id))) state.videos.push(video);
+        state.sitePage++;
+        state.hasNext = result.hasNext;
+        state.viewPage = Math.max(0, Math.ceil(state.videos.length / CATALOG_PAGE_SIZE) - 1);
+      } catch (error) {
+        await ctx.api.editMessageText(ctx.chat.id, state.messageId, "❌ Next page failed: " + escapeHtml(error.message), { parse_mode: "HTML" }).catch(() => {});
+        return;
+      }
+    } else if (action === "queue") {
+      const chosen = [...state.selected].sort((a, b) => a - b).map(i => state.videos[i]).filter(Boolean);
+      if (!chosen.length) return ctx.answerCallbackQuery({ text: "Select at least one video first.", show_alert: true });
+      await ctx.answerCallbackQuery({ text: chosen.length + " videos queued" });
+      const bulkSession = { source: "justporn", videos: chosen, total: chosen.length };
+      for (let i = 0; i < chosen.length; i++) await startDownload(ctx, i, { session: bulkSession, ack: false });
+      state.selected.clear();
+      await ctx.api.editMessageText(ctx.chat.id, state.messageId,
+        "🟢 <b>" + chosen.length + " videos added to the download queue.</b>\n\nThey will download and upload one by one using the existing BEGG workers.", { parse_mode: "HTML" }).catch(() => {});
+      return;
+    } else if (action === "back") {
+      const directory = await justPorn.getDirectory(state.kind);
+      const next = { mode: "directory", kind: state.kind, entries: directory.entries, page: 0, messageId: state.messageId };
+      catalogSessions.set(ctx.chat.id, next);
+      await ctx.answerCallbackQuery();
+      return renderCatalog(ctx, next, true);
+    }
+  }
+  await ctx.answerCallbackQuery();
+  await renderCatalog(ctx, state, true);
+}
+
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG · Justp</b>\nSearch videos and receive them directly in Telegram.\n\n<code>/search keyword</code> — Xfeed\n<code>/justporn keyword</code> — JustPorn\n<code>/help</code> — show commands", { parse_mode: "HTML" });
+  await ctx.reply("🎬 <b>BEGG · Justp</b>\nSearch videos and receive them directly in Telegram.\n\n<code>/search keyword</code> — Xfeed\n<code>/justporn keyword</code> — JustPorn search\n<code>/categories</code> — browse categories + bulk select\n<code>/models</code> — browse models + bulk select\n<code>/help</code> — show commands", { parse_mode: "HTML" });
 });
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -242,14 +403,17 @@ bot.command("justporn", async ctx => {
   if (!query) return ctx.reply("Usage: /justporn keyword");
   await runSearch(ctx, query, "justporn");
 });
+bot.command("categories", async ctx => { if (isAllowed(ctx)) await openCatalog(ctx, "categories"); });
+bot.command("models", async ctx => { if (isAllowed(ctx)) await openCatalog(ctx, "models"); });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("🎬 BEGG · Justp commands\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/start — open bot\n/help — show commands");
+  await ctx.reply("🎬 BEGG · Justp commands\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/categories — browse categories and bulk-download videos\n/models — browse models and bulk-download videos\n/start — open bot\n/help — show commands");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
   await runSearch(ctx, ctx.message.text);
 });
+bot.callbackQuery(/^catalog:/, handleCatalogCallback);
 bot.callbackQuery(/^page:/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const action = ctx.callbackQuery.data.split(":")[1];
@@ -280,6 +444,8 @@ try {
     { command: "start", description: "Open BEGG" },
     { command: "search", description: "Search Xfeed videos" },
     { command: "justporn", description: "Search JustPorn videos" },
+    { command: "categories", description: "Browse JustPorn categories" },
+    { command: "models", description: "Browse JustPorn models" },
     { command: "help", description: "Show available commands" }
   ]);
   const me = await bot.api.getMe();

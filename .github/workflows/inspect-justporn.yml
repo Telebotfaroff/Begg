@@ -1,0 +1,88 @@
+name: Inspect JustPorn pages
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-justporn.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch homepage and sample video page
+        run: |
+          mkdir -p capture
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse
+          import re
+          import requests
+
+          BASE = "https://www.justporn.com/"
+          VIDEO = "https://www.justporn.com/video/296874/asia-vargas-gets-spit-roasted-in-a-pov-threesome/"
+          session = requests.Session()
+          session.headers.update({
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+              "Accept-Language": "en-US,en;q=0.9",
+          })
+
+          class PageParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.scripts, self.links, self.media = [], [], []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "script" and a.get("src"):
+                      self.scripts.append(a["src"])
+                  if tag == "a" and a.get("href"):
+                      self.links.append(a["href"])
+                  if tag in ("iframe", "source", "video") and (a.get("src") or a.get("data-src")):
+                      self.media.append((tag, a.get("src") or a.get("data-src")))
+
+          pages = [("homepage.html", BASE), ("video-page.html", VIDEO)]
+          html_docs = {}
+          for filename, url in pages:
+              response = session.get(url, timeout=45)
+              print(f"{filename}: HTTP {response.status_code}, {len(response.content)} bytes, final={response.url}")
+              response.raise_for_status()
+              Path("capture", filename).write_text(response.text, encoding="utf-8")
+              html_docs[filename] = response.text
+
+          all_scripts, all_links, media_refs = set(), set(), set()
+          for filename, html in html_docs.items():
+              parser = PageParser()
+              parser.feed(html)
+              all_scripts.update(urljoin(BASE, x) for x in parser.scripts)
+              all_links.update(urljoin(BASE, x) for x in parser.links if x.startswith(("/", "http")))
+              media_refs.update((filename, tag, urljoin(BASE, src)) for tag, src in parser.media)
+
+          Path("capture", "discovered-links.txt").write_text("\\n".join(sorted(all_links)), encoding="utf-8")
+          Path("capture", "media-and-frames.txt").write_text("\\n".join(f"{page}\\t{tag}\\t{url}" for page, tag, url in sorted(media_refs)), encoding="utf-8")
+          Path("capture", "script-urls.txt").write_text("\\n".join(sorted(all_scripts)), encoding="utf-8")
+
+          for url in sorted(all_scripts):
+              host = urlparse(url).hostname or ""
+              if not (host == "justporn.com" or host.endswith(".justporn.com")):
+                  continue
+              try:
+                  response = session.get(url, timeout=30)
+                  if response.ok and len(response.content) <= 15000000:
+                      name = re.sub(r"[^a-zA-Z0-9._-]+", "_", urlparse(url).path.rsplit("/", 1)[-1]) or "script.js"
+                      Path("capture", name).write_bytes(response.content)
+                      print(f"script: HTTP {response.status_code}, {len(response.content)} bytes, {url}")
+              except Exception as exc:
+                  print(f"script-error: {url}: {exc}")
+
+          print("Capture complete. Only HTML, page-linked scripts, and page references were collected; no video media was downloaded.")
+          PY
+      - name: Upload captured source
+        uses: actions/upload-artifact@v4
+        with:
+          name: justporn-html-js-capture
+          path: capture/
+          if-no-files-found: error
+          retention-days: 3

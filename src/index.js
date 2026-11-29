@@ -5,7 +5,7 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
-import { formatBytes, videoCaption } from "./utils/format.js";
+import { formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
 
 for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
   if (!process.env[key]) throw new Error("Missing environment variable: " + key);
@@ -22,14 +22,9 @@ const allowedUsers = new Set((process.env.ALLOWED_USERS || "").split(",").map(v 
 mkdirSync(storage, { recursive: true });
 
 const isAllowed = ctx => !allowedUsers.size || allowedUsers.has(String(ctx.from?.id || ""));
-
-function keyboardFor(index, count) {
-  return new InlineKeyboard()
-    .text("⬅️ Previous", "page:prev")
-    .text((index + 1) + "/" + count, "page:noop")
-    .text("Next ➡️", "page:next").row()
-    .text("⬇️ Download", "download:" + index);
-}
+const makeBar = (index, count) => new InlineKeyboard()
+  .text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row()
+  .text("⬇️ Download", "download:" + index);
 
 async function showResult(chatId, messageId, index) {
   const state = sessions.get(chatId);
@@ -38,31 +33,20 @@ async function showResult(chatId, messageId, index) {
   state.index = nextIndex;
   const video = state.videos[nextIndex];
   const caption = videoCaption(video, nextIndex, state.total);
-  const reply_markup = keyboardFor(nextIndex, state.videos.length);
-
+  const reply_markup = makeBar(nextIndex, state.videos.length);
   if (messageId && video.thumbnail) {
     try {
-      await bot.api.editMessageMedia(chatId, messageId, {
-        type: "photo", media: video.thumbnail, caption, parse_mode: "HTML"
-      }, { reply_markup });
+      await bot.api.editMessageMedia(chatId, messageId, { type: "photo", media: video.thumbnail, caption, parse_mode: "HTML" }, { reply_markup });
       return;
-    } catch (error) {
-      console.error("Card media edit failed:", error.message);
-    }
+    } catch (error) { console.error("Card media edit failed:", error.message); }
   } else if (messageId) {
     try {
       await bot.api.editMessageCaption(chatId, messageId, { caption, parse_mode: "HTML", reply_markup });
       return;
-    } catch (error) {
-      console.error("Card caption edit failed:", error.message);
-    }
+    } catch (error) { console.error("Card caption edit failed:", error.message); }
   }
-
-  if (video.thumbnail) {
-    await bot.api.sendPhoto(chatId, video.thumbnail, { caption, parse_mode: "HTML", reply_markup });
-  } else {
-    await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
-  }
+  if (video.thumbnail) await bot.api.sendPhoto(chatId, video.thumbnail, { caption, parse_mode: "HTML", reply_markup });
+  else await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
 async function runSearch(ctx, query) {
@@ -87,53 +71,80 @@ async function startDownload(ctx, index) {
   const video = sessions.get(chatId)?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
-  const status = await ctx.reply("⏳ Queued: " + video.title.slice(0, 140));
+  const status = await ctx.reply("🟡 <b>BEGG TASK QUEUED</b>\n\n📁 " + String(video.title).slice(0, 180), { parse_mode: "HTML" });
 
   const downloadTask = downloadQueue.add(async () => {
-    await ctx.api.editMessageText(chatId, status.message_id, "⬇️ Resolving video and downloading to Colab…");
+    const startedAt = Date.now();
+    await ctx.api.editMessageText(chatId, status.message_id, "🔍 <b>RESOLVING VIDEO</b>\n\n📁 " + String(video.title).slice(0, 180), { parse_mode: "HTML" });
     const details = await xfeed.getVideo(video);
-    let lastDownloadUpdate = 0;
-    const file = await downloadVideo(details, storage, async ({ current, total, unit }) => {
+    let lastUpdate = 0;
+    const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
-      if (now - lastDownloadUpdate < 2500) return;
-      lastDownloadUpdate = now;
-      const percent = total ? Math.floor(current * 100 / total) : 0;
-      const progressText = unit === "time"
-        ? Math.floor(current / 60) + ":" + String(current % 60).padStart(2, "0") + " / " + Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0")
-        : formatBytes(current) + " / " + (total ? formatBytes(total) : "unknown");
-      await ctx.api.editMessageText(chatId, status.message_id,
-        "⬇️ Downloading… " + (total ? percent + "%" : "") + "\n" + progressText).catch(() => {});
+      if (now - lastUpdate < 1800) return;
+      lastUpdate = now;
+      const elapsed = (now - startedAt) / 1000;
+      const message = progressMessage({
+        phase: "download", filename: (String(details.title || video.title).slice(0, 100) + ".mp4"),
+        current: progress.current, total: progress.total, speed: progress.speed || 0,
+        eta: progress.eta, elapsed, detail: "Source: Xfeed • Storage: Colab"
+      });
+      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     });
-    return { details, file };
+    return { details, file, startedAt };
   });
 
-  downloadTask.then(({ details, file }) => {
-    uploadQueue.add(async () => {
-      await ctx.api.editMessageText(chatId, status.message_id, "⬆️ Uploading with WZGram…\n📦 " + formatBytes(file.size));
-      let lastUpdate = 0;
-      await uploader.upload({
-        chatId, path: file.path, caption: details.title,
-        duration: details.durationSeconds || Math.round(file.metadata?.duration || 0), width: details.width || file.metadata?.width, height: details.height || file.metadata?.height,
-        thumbnail: details.thumbnail,
-        onProgress: async (current, total) => {
-          const now = Date.now();
-          if (now - lastUpdate < 2500 && current < total) return;
-          lastUpdate = now;
-          const percent = total ? Math.floor(current * 100 / total) : 0;
-          await ctx.api.editMessageText(chatId, status.message_id,
-            "⬆️ Uploading with WZGram… " + percent + "%\n" +
-            formatBytes(current) + " / " + formatBytes(total)).catch(() => {});
-        }
+  downloadTask.then(async ({ details, file }) => {
+    try {
+      await uploadQueue.add(async () => {
+        const uploadStarted = Date.now();
+        let lastUpdate = 0, lastBytes = 0, lastAt = uploadStarted;
+        await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
+          phase: "upload", filename: file.filename, current: 0, total: file.size,
+          speed: 0, eta: null, elapsed: 0, detail: "Download complete • WZGram MTProto"
+        }), { parse_mode: "HTML" }).catch(() => {});
+        await uploader.upload({
+          chatId, path: file.path, caption: details.title,
+          duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
+          width: details.width || file.metadata?.width, height: details.height || file.metadata?.height,
+          thumbnail: details.thumbnail,
+          onProgress: async (current, total) => {
+            const now = Date.now();
+            if (now - lastUpdate < 1800 && current < total) return;
+            const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
+            const elapsed = (now - uploadStarted) / 1000;
+            const actualTotal = total || file.size;
+            const message = progressMessage({
+              phase: "upload", filename: file.filename, current, total: actualTotal,
+              speed, eta: speed > 0 ? (actualTotal - current) / speed : null,
+              elapsed, detail: "Telegram • WZGram MTProto"
+            });
+            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+            lastUpdate = now; lastBytes = current; lastAt = now;
+          }
+        });
+        unlinkSync(file.path);
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "✅ <b>UPLOAD COMPLETE</b>\n\n📁 <b>File:</b> " + file.filename +
+          "\n📦 <b>Size:</b> " + formatBytes(file.size) +
+          "\n⏱ <b>Download time:</b> " + formatDuration((uploadStarted - startedAt) / 1000) +
+          "\n🧹 <b>Storage:</b> Temporary file cleaned",
+          { parse_mode: "HTML" });
       });
-      unlinkSync(file.path);
-      await ctx.api.editMessageText(chatId, status.message_id, "✅ Uploaded successfully.\n🧹 Temporary file removed (" + formatBytes(file.size) + ").");
-    }).catch(async error => {
+    } catch (error) {
       console.error("Upload failed:", error);
-      await ctx.api.editMessageText(chatId, status.message_id, "❌ Upload failed: " + error.message.slice(0, 600)).catch(() => {});
-    });
+      await ctx.api.editMessageText(chatId, status.message_id,
+        "❌ <b>UPLOAD FAILED</b>\n\n📁 <b>File:</b> " + file.filename +
+        "\n📦 <b>Size:</b> " + formatBytes(file.size) +
+        "\n💾 <b>File retained:</b> " + file.path +
+        "\n\n<code>" + String(error.message).slice(0, 500) + "</code>",
+        { parse_mode: "HTML" }).catch(() => {});
+    }
   }).catch(async error => {
     console.error("Download failed:", error);
-    await ctx.api.editMessageText(chatId, status.message_id, "❌ Download failed: " + error.message.slice(0, 600)).catch(() => {});
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "❌ <b>DOWNLOAD FAILED</b>\n\n📁 " + String(video.title).slice(0, 180) +
+      "\n\n<code>" + String(error.message).slice(0, 500) + "</code>",
+      { parse_mode: "HTML" }).catch(() => {});
   });
 }
 

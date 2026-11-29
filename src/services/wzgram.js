@@ -13,12 +13,28 @@ export class WzgramUploader {
   start() {
     if (this.startPromise) return this.startPromise;
     this.startPromise = new Promise((resolveReady, reject) => {
-      const child = spawn(process.env.PYTHON || "python", ["worker/wzgram_uploader.py"], {
+      console.log("[BEGG] Launching WZGram Python worker…");
+      const child = spawn(process.env.PYTHON || "python", ["-u", "worker/wzgram_uploader.py"], {
         stdio: ["pipe", "pipe", "pipe"], env: process.env
       });
       this.process = child;
       let buffer = "";
       let readyResolved = false;
+      let settled = false;
+      const startupTimer = setTimeout(() => {
+        if (!readyResolved) {
+          const error = new Error("WZGram worker did not become ready within 90 seconds. Check the [WZGram] logs above.");
+          console.error("[BEGG] " + error.message);
+          reject(error);
+        }
+      }, 90000);
+      const finishReject = error => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(startupTimer);
+          reject(error);
+        }
+      };
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", chunk => {
         buffer += chunk;
@@ -27,9 +43,23 @@ export class WzgramUploader {
         for (const line of lines) {
           if (!line.trim()) continue;
           let event;
-          try { event = JSON.parse(line); } catch { continue; }
-          if (event.event === "ready") { this.ready = true; readyResolved = true; resolveReady(); continue; }
-          if (event.event === "fatal") { reject(new Error(event.error || "WZGram worker failed")); continue; }
+          try { event = JSON.parse(line); }
+          catch { console.log("[WZGram worker stdout] " + line); continue; }
+          if (event.event === "ready") {
+            this.ready = true;
+            readyResolved = true;
+            settled = true;
+            clearTimeout(startupTimer);
+            console.log("[BEGG] WZGram worker is ready.");
+            resolveReady();
+            continue;
+          }
+          if (event.event === "fatal") {
+            console.error("[WZGram] Fatal startup error:", event.error);
+            if (event.traceback) console.error(event.traceback);
+            finishReject(new Error(event.error || "WZGram worker failed"));
+            continue;
+          }
           const task = this.pending.get(event.job_id);
           if (!task) continue;
           if (event.event === "progress") task.onProgress?.(event.current, event.total);
@@ -38,12 +68,15 @@ export class WzgramUploader {
         }
       });
       child.stderr.setEncoding("utf8");
-      child.stderr.on("data", chunk => process.stderr.write("[WZGram] " + chunk));
-      child.on("error", error => { this.startPromise = null; reject(error); });
+      child.stderr.on("data", chunk => process.stderr.write(chunk));
+      child.on("error", error => {
+        this.startPromise = null;
+        finishReject(error);
+      });
       child.on("exit", code => {
         this.ready = false;
         const error = new Error("WZGram worker exited (" + code + ")");
-        if (!readyResolved) reject(error);
+        if (!readyResolved) finishReject(error);
         for (const task of this.pending.values()) task.reject(error);
         this.pending.clear();
         this.startPromise = null;

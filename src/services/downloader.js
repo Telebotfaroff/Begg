@@ -14,7 +14,7 @@ const parseBytes = value => {
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
-function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
+function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, referer = "https://xfeed.com/") {
   return new Promise((resolve, reject) => {
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
@@ -24,7 +24,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
       "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
       "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
-      "--header=Referer: https://xfeed.com/", "--dir=" + directory, "--out=" + filename,
+      "--header=Referer: " + referer, "--dir=" + directory, "--out=" + filename,
       url
     ];
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
@@ -110,7 +110,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
     if (video.directUrl) {
       let useAria2 = true;
       try {
-        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
+        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
         const length = Number(head.headers["content-length"] || 0);
         const ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -121,9 +121,9 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         useAria2 = false;
       }
       if (useAria2) {
-        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress);
+        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video.referer || "https://xfeed.com/");
       } else {
-        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: "https://xfeed.com/" } });
+        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/" } });
         const length = Number(response.headers["content-length"] || 0);
         if (length && length > maxBytes) { response.data.destroy(); throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }
         let received = 0, lastUpdate = 0, lastBytes = 0, lastAt = Date.now();
@@ -204,6 +204,13 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
   const outputBase = join(directory, stem);
   const maxBytes = Number(process.env.MAX_DOWNLOAD_MB || 1800) * 1024 * 1024;
   let ytError;
+  // JustPorn exposes signed, progressive MP4 URLs. Prefer aria2's ranged,
+  // multi-connection downloader instead of yt-dlp's single HTTP stream.
+  if (video.downloadStrategy === "aria2" && video.directUrl) {
+    console.log("[BEGG] JustPorn direct MP4: probing range support; aria2 connections =", process.env.DOWNLOAD_CONNECTIONS || "16");
+    const result = await fallbackDownloadVideo(video, directory, onProgress);
+    return { ...result, downloader: "aria2" };
+  }
   try {
     console.log("[BEGG] yt-dlp primary download:", video.title || video.id || "Xfeed video");
     const filePath = await runYtDlp(video, outputBase, maxBytes, onProgress);
@@ -215,11 +222,11 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
   } catch (error) {
     ytError = error;
     for (const name of readdirSync(directory)) if (name.startsWith(stem)) { try { unlinkSync(join(directory, name)); } catch {} }
-    console.warn("[BEGG] yt-dlp failed; trying Xfeed direct/HLS fallback:", error.message);
+    console.warn("[BEGG] yt-dlp failed; trying direct/HLS fallback:", error.message);
     try {
       return await fallbackDownloadVideo(video, directory, onProgress);
     } catch (fallbackError) {
-      throw new Error("yt-dlp: " + ytError.message + " | Xfeed fallback: " + fallbackError.message);
+      throw new Error("yt-dlp: " + ytError.message + " | direct/HLS fallback: " + fallbackError.message);
     }
   }
 }

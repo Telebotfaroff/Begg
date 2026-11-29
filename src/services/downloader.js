@@ -174,7 +174,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       buffer += chunk;
       const lines = buffer.split("\n"); buffer = lines.pop() || "";
       for (const line of lines) {
-        const match = line.trim().match(/^(\d+)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/);
+        const match = line.trim().match(/^(?:\[download\]\s*)?(\d+)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/);
         if (!match) continue;
         const current = Number(match[1]) || 0, total = match[2] === "NA" ? 0 : Number(match[2]) || 0;
         const speed = match[3] === "NA" ? 0 : Number(match[3]) || 0;
@@ -188,7 +188,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
     child.on("close", code => {
       if (code !== 0) return reject(new Error("yt-dlp failed (exit " + code + "): " + stderr.slice(-1600)));
       const paths = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-      const filePath = paths.map(line => line.replace(/^\\[download\\]\\s*/, "")).find(line => line.startsWith("/") && !line.includes("|"));
+      const filePath = paths.map(line => line.replace(/^\[download\]\s*/, "")).find(line => line.startsWith("/") && !line.includes("|"));
       if (!filePath) return reject(new Error("yt-dlp finished but did not report the downloaded file path."));
       resolve(filePath);
     });

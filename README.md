@@ -8,6 +8,9 @@ A Telegram-first Xfeed and JustPorn search and download bot. The bot UI and prov
 
 - Xfeed search and autocomplete provider
 - JustPorn search provider using its KVS listing pages and video-page metadata
+- Browse JustPorn categories and model pages with paginated video listings
+- Interactive bulk selection: toggle individual videos, select current view, select all loaded, clear selection, and load more website pages
+- Bulk download queue reuses the existing single-download → WZGram upload pipeline, with one download and one upload worker
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
 - yt-dlp primary downloader for Xfeed and JustPorn video pages and media URLs
@@ -60,7 +63,7 @@ npm start
 
 ## Runtime flow
 
-Search (/search for Xfeed, /justporn for JustPorn) → result card → Download → resolve the selected provider's video page → yt-dlp download into Colab storage → WZGram upload → remove temporary file after successful upload.
+Search (/search for Xfeed, /justporn for JustPorn) → result card → Download → resolve the selected provider's video page → download into Colab storage → WZGram upload → remove temporary file after successful upload. For JustPorn bulk jobs, browse /categories or /models, open a collection, select videos with inline buttons, optionally load more website pages, then queue the selection. The queue processes each selected video through the same downloader and uploader workers.
 
 A failed upload leaves the temporary file for recovery. Colab's ephemeral runtime storage is cleared when the runtime is discarded.
 

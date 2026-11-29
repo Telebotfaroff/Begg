@@ -5,7 +5,7 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
-import { formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
+import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
 
 for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
   if (!process.env[key]) throw new Error("Missing environment variable: " + key);
@@ -71,11 +71,11 @@ async function startDownload(ctx, index) {
   const video = sessions.get(chatId)?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
-  const status = await ctx.reply("🟡 <b>BEGG TASK QUEUED</b>\n\n📁 " + String(video.title).slice(0, 180), { parse_mode: "HTML" });
+  const status = await ctx.reply("🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + escapeHtml(String(video.title).slice(0, 180)) + "</b>\n\n⏳ Waiting for the download worker…", { parse_mode: "HTML" });
 
   const downloadTask = downloadQueue.add(async () => {
     const startedAt = Date.now();
-    await ctx.api.editMessageText(chatId, status.message_id, "🔍 <b>RESOLVING VIDEO</b>\n\n📁 " + String(video.title).slice(0, 180), { parse_mode: "HTML" });
+    await ctx.api.editMessageText(chatId, status.message_id, "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + escapeHtml(String(video.title).slice(0, 180)) + "</b>\n\n🌐 Resolving source and checking media streams…", { parse_mode: "HTML" });
     const details = await xfeed.getVideo(video);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
@@ -90,10 +90,10 @@ async function startDownload(ctx, index) {
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     });
-    return { details, file, startedAt };
+    const downloadFinishedAt = Date.now();\n    await ctx.api.editMessageText(chatId, status.message_id,\n      "✅ <b>DOWNLOAD COMPLETE</b>\\n\\n📄 <b>" + escapeHtml(file.filename) + "</b>\\n📦 <b>Verified size:</b> " + formatBytes(file.size) +\n      "\\n⏳ Waiting for Telegram upload worker…", { parse_mode: "HTML" }).catch(() => {});\n    return { details, file, startedAt, downloadFinishedAt };
   });
 
-  downloadTask.then(async ({ details, file, startedAt }) => {
+  downloadTask.then(async ({ details, file, startedAt, downloadFinishedAt }) => {
     try {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
@@ -116,7 +116,7 @@ async function startDownload(ctx, index) {
             const message = progressMessage({
               phase: "upload", filename: file.filename, current, total: actualTotal,
               speed, eta: speed > 0 ? (actualTotal - current) / speed : null,
-              elapsed, detail: "Telegram • WZGram MTProto"
+              elapsed, status: "Transferring to Telegram", detail: "WZGram MTProto · Colab temporary storage"
             });
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
             lastUpdate = now; lastBytes = current; lastAt = now;

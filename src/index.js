@@ -110,7 +110,7 @@ async function startDownload(ctx, index) {
       let lastUpdate = 0;
       await uploader.upload({
         chatId, path: file.path, caption: details.title,
-        duration: details.durationSeconds, width: details.width, height: details.height,
+        duration: details.durationSeconds || Math.round(file.metadata?.duration || 0), width: details.width || file.metadata?.width, height: details.height || file.metadata?.height,
         thumbnail: details.thumbnail,
         onProgress: async (current, total) => {
           const now = Date.now();

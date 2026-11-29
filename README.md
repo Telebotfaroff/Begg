@@ -13,7 +13,7 @@ A Telegram-first Xfeed search and download bot. The bot UI and provider run on N
 - Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through yt-dlp
 - Custom aria2/Axios/FFmpeg Xfeed downloader retained as automatic fallback
 - Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
-- WZGram MTProto upload using API ID, API Hash and Bot Token
+- WZGram MTProto upload using API ID, API Hash and Bot Token\n- Conservative big-file upload pacing (3 bot upload workers, adaptive rate 12) to reduce Telegram FloodWait retries
 - One download worker and one upload worker; downloading overlaps an active upload
 - Successful uploads remove their temporary video files
 

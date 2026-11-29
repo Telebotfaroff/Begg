@@ -9,24 +9,26 @@ A Telegram-first Xfeed search and download bot. The bot UI and provider run on N
 - Xfeed search and autocomplete provider
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
-- Direct MP4 download or HLS remux through FFmpeg
+- Parallel aria2 downloads (up to 8 connections) for direct MP4 sources that advertise HTTP byte ranges
+- Axios single-stream fallback when byte-range support is unavailable
+- FFmpeg stream-copy/remux for HLS sources
+- Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
 - WZGram MTProto upload using API ID, API Hash and Bot Token
 - One download worker and one upload worker; downloading overlaps an active upload
-- Thumbnail prepared as a Telegram-compatible JPEG
 - Successful uploads remove their temporary video files
 
 ## Google Colab
 
 Open BEGG_Colab.ipynb from the repository. Add BOT_TOKEN, API_ID and API_HASH when prompted, run setup, then start the bot.
 
-WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt. FFmpeg is used for HLS streams.
+The setup installs Node.js dependencies, FFmpeg and aria2. WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt.
 
 ## Local setup
 
 ```bash
 npm install
 python -m pip install -r requirements-wzgram.txt
-sudo apt-get update && sudo apt-get install -y ffmpeg
+sudo apt-get update && sudo apt-get install -y ffmpeg aria2
 cp .env.example .env
 # Fill BOT_TOKEN, API_ID and API_HASH in .env
 npm start
@@ -43,10 +45,11 @@ npm start
 | DOWNLOAD_DIR | No | Temporary download directory |
 | MAX_DOWNLOAD_MB | No | Maximum download size, default 1800 |
 | SEARCH_RESULT_LIMIT | No | Result cards retained, default 10 |
+| DOWNLOAD_CONNECTIONS | No | aria2 parallel connections, default 8 |
 
 ## Runtime flow
 
-Search → result card → Download → resolve video page → download into Colab storage → WZGram upload → remove temporary file after successful upload.
+Search → result card → Download → resolve video page → parallel/direct or HLS download into Colab storage → WZGram upload → remove temporary file after successful upload.
 
 A failed upload leaves the temporary file for recovery. Colab's ephemeral runtime storage is cleared when the runtime is discarded.
 

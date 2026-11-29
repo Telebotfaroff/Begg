@@ -85,7 +85,7 @@ async function startDownload(ctx, index) {
       const elapsed = (now - startedAt) / 1000;
       const message = progressMessage({
         phase: "download", filename: (String(details.title || video.title).slice(0, 100) + ".mp4"),
-        current: progress.current, total: progress.total, speed: progress.speed || 0,
+        current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated, speed: progress.speed || 0,
         eta: progress.eta, elapsed, detail: "Source: Xfeed • Storage: Colab"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});

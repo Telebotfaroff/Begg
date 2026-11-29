@@ -110,9 +110,9 @@ function parseDirectory(html, kind) {
     const title = link.attr("title") || card.find(".title").first().text().trim() || link.text().trim();
     const image = card.find("img").first();
     const count = card.find(".thumb-item").first().text().trim();
-    entries.push({ title: title.replace(/\\s+/g, " ").trim(), url: href,
+    entries.push({ title: title.replace(/\s+/g, " ").trim(), url: href,
       thumbnail: absolute(image.attr("data-original") || image.attr("src") || ""),
-      count: count.replace(/\\s+/g, " ").trim() });
+      count: count.replace(/\s+/g, " ").trim() });
   });
   return entries;
 }
@@ -122,7 +122,7 @@ function paginationInfo($, currentUrl) {
     href: absolute($(a).attr("href")), text: $(a).text().trim(), cls: ($(a).attr("class") || "")
   }));
   const next = links.find(x => /next/i.test(x.cls) && x.href && !x.href.endsWith("#"));
-  const numbered = links.filter(x => /^\\d+$/.test(x.text));
+  const numbered = links.filter(x => /^\d+$/.test(x.text));
   const current = numbered.find(x => x.cls.includes("active"))?.text;
   const max = numbered.reduce((n, x) => Math.max(n, Number(x.text) || 0), Number(current) || 1);
   return { nextUrl: next?.href || numbered.find(x => Number(x.text) > (Number(current) || 1))?.href || "", maxPage: max };
@@ -141,7 +141,7 @@ export class JustPornProvider {
     const base = absolute(url);
     if (!base.startsWith(BASE + type + "/")) throw new Error("Invalid JustPorn " + type + " URL.");
     const pageNo = Math.max(1, Number(page) || 1);
-    const target = pageNo === 1 ? base : base.replace(/\\/$/, "") + "/" + pageNo + "/";
+    const target = pageNo === 1 ? base : (base.endsWith("/") ? base.slice(0, -1) : base) + "/" + pageNo + "/";
     const response = await http.get(target);
     const html = String(response.data), $ = cheerio.load(html);
     const videos = parseCards(html, limit);

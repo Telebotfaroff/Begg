@@ -35,6 +35,8 @@ jobs:
           assert.match(video.title, /Asia Vargas/i);
           assert.ok(video.directUrl, "No direct MP4 URL found in player metadata");
           assert.ok(video.durationSeconds > 0, "No duration parsed");
+          assert.equal(video.downloadStrategy, "aria2", "JustPorn should use the aria2 fast path");
+          assert.match(video.referer, /^https:\/\/www\\.justporn\\.com\//, "JustPorn player referer missing");
           console.log("JustPorn search:", result.videos.length, "cards");
           console.log("JustPorn video:", video.title, "|", video.duration, "|", video.qualities.map(x => x.label).join(", "));
           JS

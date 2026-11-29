@@ -2,7 +2,7 @@
 
 A Telegram-first Xfeed and JustPorn search and download bot. The bot UI and provider run on Node.js (grammY); media delivery uses WZGram, the Pyrogram-compatible MTProto client, in a small Python worker.
 
-[Open BEGG directly in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/main/BEGG_Colab.ipynb)
+[Open BEGG directly in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/Justp/BEGG_Colab.ipynb)
 
 ## Features
 
@@ -21,7 +21,14 @@ A Telegram-first Xfeed and JustPorn search and download bot. The bot UI and prov
 
 ## Google Colab
 
-Open BEGG_Colab.ipynb from the repository. Add BOT_TOKEN, API_ID and API_HASH when prompted, run setup, then start the bot.
+Open the [Justp Colab notebook](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/Justp/BEGG_Colab.ipynb). It explicitly clones/checks out and updates only the `Justp` branch. Add BOT_TOKEN, API_ID and API_HASH in Colab Secrets, run setup, then start the bot.
+
+Telegram commands:
+
+- `/search keyword` — search Xfeed
+- `/justporn keyword` — search JustPorn
+- `/start` — open the bot
+- `/help` — show commands
 
 The setup installs Node.js dependencies, yt-dlp, FFmpeg and aria2. WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt.
 

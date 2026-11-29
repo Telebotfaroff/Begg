@@ -27,6 +27,18 @@ jobs:
           node --input-type=module - <<'JS'
           import assert from "node:assert/strict";
           import { justPorn } from "./src/providers/justporn.js";
+          const categories = await justPorn.getDirectory("categories");
+          assert.ok(categories.entries.length > 0, "JustPorn categories index returned no entries");
+          const category = categories.entries.find(x => /4k/i.test(x.title));
+          assert.ok(category, "4K category not found in categories index");
+          const categoryPage = await justPorn.getCollection("categories", category.url, 1, 50);
+          assert.ok(categoryPage.videos.length > 0, "4K category returned no video cards");
+          assert.ok(categoryPage.hasNext, "4K category pagination was not detected");
+          const models = await justPorn.getDirectory("models");
+          assert.ok(models.entries.length > 0, "JustPorn models index returned no entries");
+          const model = models.entries[0];
+          const modelPage = await justPorn.getCollection("models", model.url, 1, 50);
+          assert.ok(modelPage.videos.length > 0, "Model page returned no video cards");
           const result = await justPorn.search("asia vargas", 1, 5);
           assert.ok(result.videos.length > 0, "JustPorn search returned no videos");
           const video = await justPorn.getVideo({

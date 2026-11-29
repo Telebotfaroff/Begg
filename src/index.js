@@ -97,7 +97,7 @@ async function startDownload(ctx, index) {
     const provider = session.source === "justporn" ? justPorn : xfeed;
     console.log("[BEGG] Resolving", session.source, "video:", video.id, video.url || "");
     await ctx.api.editMessageText(chatId, status.message_id,
-      "🔎 <b>BEGG · RESOLVING VIDEO</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🌐 Fetching the video page and extracting its media URL…",
+      "🔎 <b>BEGG · RESOLVING VIDEO</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Fetching the video page and extracting its media URL…",
       { parse_mode: "HTML" }).catch(() => {});
     const details = await withTimeout(
       provider.getVideo(video),
@@ -108,7 +108,7 @@ async function startDownload(ctx, index) {
     console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "yt-dlp",
       "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
     await ctx.api.editMessageText(chatId, status.message_id,
-      "🟠 <b>BEGG · MEDIA FOUND</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🔗 Media URL extracted. Checking server range support and starting download…",
+      "🟠 <b>BEGG · MEDIA FOUND</b>\n\n📄 <b>" + title + "</b>\n\n🔗 Media URL extracted. Checking server range support and starting download…",
       { parse_mode: "HTML" }).catch(() => {});
     let lastUpdate = 0;
     const file = await withTimeout(downloadVideo(details, storage, async progress => {
@@ -117,7 +117,7 @@ async function startDownload(ctx, index) {
           progress.stage === "starting-aria2" ? "Starting aria2 multi-connection download…" :
           progress.stage === "single-stream" ? "Server does not support byte ranges. Starting direct stream…" : "Connecting to media server…";
         await ctx.api.editMessageText(chatId, status.message_id,
-          "🟠 <b>BEGG · PREPARING MEDIA TRANSFER</b>\\n\\n📄 <b>" + title + "</b>\\n\\n" + stageText,
+          "🟠 <b>BEGG · PREPARING MEDIA TRANSFER</b>\n\n📄 <b>" + title + "</b>\n\n" + stageText,
           { parse_mode: "HTML" }).catch(() => {});
         return;
       }

@@ -3,6 +3,7 @@ import { Bot, InlineKeyboard } from "grammy";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
+import { justPorn } from "./providers/justporn.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
 import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
@@ -49,15 +50,17 @@ async function showResult(chatId, messageId, index) {
   else await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
-async function runSearch(ctx, query) {
-  const status = await ctx.reply("🔎 Searching Xfeed…");
+async function runSearch(ctx, query, source = "xfeed") {
+  const provider = source === "justporn" ? justPorn : xfeed;
+  const sourceLabel = source === "justporn" ? "JustPorn" : "Xfeed";
+  const status = await ctx.reply("🔎 Searching ${sourceLabel}…");
   try {
-    const result = await xfeed.search(query, 1, resultLimit);
+    const result = await provider.search(query, 1, resultLimit);
     if (!result.videos.length) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
       return;
     }
-    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.videos.length, index: 0 });
+    sessions.set(ctx.chat.id, { query: result.query, source, videos: result.videos, total: result.videos.length, index: 0 });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {
@@ -68,7 +71,8 @@ async function runSearch(ctx, query) {
 
 async function startDownload(ctx, index) {
   const chatId = ctx.chat.id;
-  const video = sessions.get(chatId)?.videos[index];
+  const session = sessions.get(chatId);
+  const video = session?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
   const title = escapeHtml(String(video.title).slice(0, 180));
@@ -82,7 +86,8 @@ async function startDownload(ctx, index) {
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
-    const details = await xfeed.getVideo(video);
+    const provider = session.source === "justporn" ? justPorn : xfeed;
+    const details = await provider.getVideo(video);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
@@ -98,7 +103,7 @@ async function startDownload(ctx, index) {
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
         status: "Downloading to Colab",
-        detail: "Source: Xfeed · Engine: yt-dlp with automatic fallback"
+        detail: "Source: " + (session.source === "justporn" ? "JustPorn" : "Xfeed") + " · Engine: yt-dlp with automatic fallback"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     });
@@ -199,6 +204,12 @@ bot.command("search", async ctx => {
   const query = ctx.match?.trim();
   if (!query) return ctx.reply("Usage: /search keyword");
   await runSearch(ctx, query);
+});
+bot.command("justporn", async ctx => {
+  if (!isAllowed(ctx)) return;
+  const query = ctx.match?.trim();
+  if (!query) return ctx.reply("Usage: /justporn keyword");
+  await runSearch(ctx, query, "justporn");
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;

@@ -1,15 +1,15 @@
 # BEGG
 
-A Telegram-first Xfeed search and download bot. The bot UI and provider run on Node.js (grammY); media delivery uses WZGram, the Pyrogram-compatible MTProto client, in a small Python worker.
+A Telegram-first Xfeed and JustPorn search and download bot. The bot UI and provider run on Node.js (grammY); media delivery uses WZGram, the Pyrogram-compatible MTProto client, in a small Python worker.
 
 [Open BEGG directly in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/main/BEGG_Colab.ipynb)
 
 ## Features
 
-- Xfeed search and autocomplete provider
+- Xfeed search and autocomplete provider\n- JustPorn search provider using its KVS listing pages and video-page metadata
 - Thumbnail cards with title, duration, uploader and Previous/Next controls
 - Download button on each result
-- yt-dlp primary downloader for Xfeed pages and media URLs
+- yt-dlp primary downloader for Xfeed and JustPorn video pages and media URLs
 - Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through yt-dlp
 - Custom aria2/Axios/FFmpeg Xfeed downloader retained as automatic fallback
 - Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
@@ -51,7 +51,7 @@ npm start
 
 ## Runtime flow
 
-Search → result card → Download → resolve video page → yt-dlp download into Colab storage (custom Xfeed direct/HLS fallback) → WZGram upload → remove temporary file after successful upload.
+Search (/search for Xfeed, /justporn for JustPorn) → result card → Download → resolve the selected provider's video page → yt-dlp download into Colab storage → WZGram upload → remove temporary file after successful upload.
 
 A failed upload leaves the temporary file for recovery. Colab's ephemeral runtime storage is cleared when the runtime is discarded.
 

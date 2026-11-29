@@ -6,11 +6,11 @@ import {pipeline} from "node:stream/promises";
 import {Transform} from "node:stream";
 import {spawn} from "node:child_process";
 
-const safeName=value=>String(value||"video").normalize("NFKD").replace(/[^\\w.-]+/g,"_").replace(/^_+|_+$/g,"").slice(0,90)||"video";
+const safeName=value=>String(value||"video").normalize("NFKD").replace(/[^\w.-]+/g,"_").replace(/^_+|_+$/g,"").slice(0,90)||"video";
 
 function runFfmpeg(url,outputPath,durationSeconds,onProgress,maxBytes){
  return new Promise((resolve,reject)=>{
-  const child=spawn("ffmpeg",["-y","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-headers","User-Agent: Mozilla/5.0\\r\\nReferer: https://xfeed.com/\\r\\n","-i",url,"-c","copy","-bsf:a","aac_adtstoasc","-fs",String(maxBytes),outputPath],{stdio:["ignore","pipe","pipe"]});
+  const child=spawn("ffmpeg",["-y","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-headers","User-Agent: Mozilla/5.0\r\nReferer: https://xfeed.com/\r\n","-i",url,"-c","copy","-bsf:a","aac_adtstoasc","-fs",String(maxBytes),outputPath],{stdio:["ignore","pipe","pipe"]});
   let stderr="",buffer="";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data",chunk=>{

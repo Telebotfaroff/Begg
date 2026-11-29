@@ -1,0 +1,20 @@
+name: BEGG CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install
+      - run: npm test
+      - run: node --check src/index.js && node --check src/providers/xfeed.js && node --check src/services/downloader.js && node --check src/services/wzgram.js

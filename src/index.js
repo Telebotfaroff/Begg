@@ -186,5 +186,21 @@ process.once("SIGINT", () => { uploader.stop(); bot.stop(); });
 process.once("SIGTERM", () => { uploader.stop(); bot.stop(); });
 
 console.log("BEGG starting…");
-await uploader.start();
-await bot.start();
+console.log("[BEGG] Runtime: Node.js " + process.version);
+console.log("[BEGG] Storage: " + storage);
+console.log("[BEGG] Initializing Telegram MTProto uploader…");
+try {
+  await uploader.start();
+  console.log("[BEGG] Initializing Telegram Bot API polling…");
+  const me = await bot.api.getMe();
+  console.log("[BEGG] Bot authenticated: @" + me.username + " (ID " + me.id + ")");
+  console.log("[BEGG] Long polling started. Send /start to the bot.");
+  await bot.start({
+    onStart: info => console.log("[BEGG] Polling active as @" + info.username),
+    allowed_updates: ["message", "callback_query"]
+  });
+} catch (error) {
+  console.error("[BEGG] Startup failed:", error);
+  uploader.stop();
+  process.exitCode = 1;
+}

@@ -2,6 +2,8 @@
 
 A Telegram-first Xfeed search and download bot. The bot UI and provider run on Node.js (grammY); media delivery uses WZGram, the Pyrogram-compatible MTProto client, in a small Python worker.
 
+[Open BEGG directly in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/main/BEGG_Colab.ipynb)
+
 ## Features
 
 - Xfeed search and autocomplete provider
@@ -10,7 +12,8 @@ A Telegram-first Xfeed search and download bot. The bot UI and provider run on N
 - Direct MP4 download or HLS remux through FFmpeg
 - WZGram MTProto upload using API ID, API Hash and Bot Token
 - One download worker and one upload worker; downloading overlaps an active upload
-- Successful uploads remove their temporary files
+- Thumbnail prepared as a Telegram-compatible JPEG
+- Successful uploads remove their temporary video files
 
 ## Google Colab
 

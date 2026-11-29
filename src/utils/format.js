@@ -20,13 +20,13 @@ export function progressBar(current, total, width = 12) {
   return "▰".repeat(filled) + "▱".repeat(width - filled);
 }
 
-export function progressMessage({ phase, filename, current = 0, total = 0, speed = 0, eta = null, elapsed = 0, detail = "" }) {
+export function progressMessage({ phase, filename, current = 0, total = 0, totalEstimated = false, speed = 0, eta = null, elapsed = 0, detail = "" }) {
   const percent = total > 0 ? Math.min(100, Math.floor(current * 100 / total)) : null;
   const lines = [
     phase === "download" ? "⬇️ <b>DOWNLOADING TO COLAB</b>" : "⬆️ <b>UPLOADING TO TELEGRAM</b>",
     "",
     "📁 <b>File:</b> " + escapeHtml(filename || "Preparing video"),
-    "📦 <b>Size:</b> " + (total > 0 ? formatBytes(total) : (current > 0 ? formatBytes(current) + " downloaded" : "Detecting…")),
+    "📦 <b>Size:</b> " + (total > 0 ? (totalEstimated ? "~" : "") + formatBytes(total) : (current > 0 ? formatBytes(current) + " downloaded • total unknown" : "Detecting…")),
     progressBar(current, total) + (percent === null ? "" : " <b>" + percent + "%</b>"),
     "⚡ <b>Speed:</b> " + (speed > 0 ? formatBytes(speed) + "/s" : "Calculating…"),
     "⏳ <b>ETA:</b> " + (eta !== null && Number.isFinite(eta) ? formatDuration(eta) : "Calculating…"),

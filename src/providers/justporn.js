@@ -56,7 +56,7 @@ function jsString(objectText, key) {
   return single?.[1] || double?.[1] || "";
 }
 
-function parseCards(html, limit) {
+function parseCards(html, limit = 50) {
   const $ = cheerio.load(html), videos = [], seen = new Set();
   $("a[href*='/video/']").each((_, anchor) => {
     const link = $(anchor), href = link.attr("href") || "", id = href.match(/\/video\/(\d+)/)?.[1];
@@ -73,7 +73,7 @@ function parseCards(html, limit) {
       thumbnail: absolute(thumbnail), raw: { id, href, duration }
     });
   });
-  return videos.slice(0, limit);
+  return videos.slice(0, Math.max(1, Number(limit) || 50));
 }
 
 function parseJsonLd(html) {
@@ -98,7 +98,60 @@ function extractFlashvars(html) {
   return Object.fromEntries(keys.map(key => [key, jsString(objectText, key)]));
 }
 
+function parseDirectory(html, kind) {
+  const $ = cheerio.load(html);
+  const selector = kind === "models" ? '.thumb.item a[href*="/models/"]' : '.thumb.item a[href*="/categories/"]';
+  const entries = [], seen = new Set();
+  $(selector).each((_, anchor) => {
+    const link = $(anchor), href = absolute(link.attr("href"));
+    if (!href || href.endsWith("/models/") || href.endsWith("/categories/") || seen.has(href)) return;
+    seen.add(href);
+    const card = link.closest(".thumb");
+    const title = link.attr("title") || card.find(".title").first().text().trim() || link.text().trim();
+    const image = card.find("img").first();
+    const count = card.find(".thumb-item").first().text().trim();
+    entries.push({ title: title.replace(/\\s+/g, " ").trim(), url: href,
+      thumbnail: absolute(image.attr("data-original") || image.attr("src") || ""),
+      count: count.replace(/\\s+/g, " ").trim() });
+  });
+  return entries;
+}
+
+function paginationInfo($, currentUrl) {
+  const links = $(".pagination a[href]").toArray().map(a => ({
+    href: absolute($(a).attr("href")), text: $(a).text().trim(), cls: ($(a).attr("class") || "")
+  }));
+  const next = links.find(x => /next/i.test(x.cls) && x.href && !x.href.endsWith("#"));
+  const numbered = links.filter(x => /^\\d+$/.test(x.text));
+  const current = numbered.find(x => x.cls.includes("active"))?.text;
+  const max = numbered.reduce((n, x) => Math.max(n, Number(x.text) || 0), Number(current) || 1);
+  return { nextUrl: next?.href || numbered.find(x => Number(x.text) > (Number(current) || 1))?.href || "", maxPage: max };
+}
+
 export class JustPornProvider {
+  async getDirectory(kind = "categories") {
+    const type = kind === "models" ? "models" : "categories";
+    const response = await http.get(type + "/");
+    const entries = parseDirectory(String(response.data), type);
+    return { kind: type, entries, sourceUrl: response.request?.res?.responseUrl || absolute(type + "/") };
+  }
+
+  async getCollection(kind, url, page = 1, limit = 50) {
+    const type = kind === "models" ? "models" : "categories";
+    const base = absolute(url);
+    if (!base.startsWith(BASE + type + "/")) throw new Error("Invalid JustPorn " + type + " URL.");
+    const pageNo = Math.max(1, Number(page) || 1);
+    const target = pageNo === 1 ? base : base.replace(/\\/$/, "") + "/" + pageNo + "/";
+    const response = await http.get(target);
+    const html = String(response.data), $ = cheerio.load(html);
+    const videos = parseCards(html, limit);
+    const paging = paginationInfo($, target);
+    const title = $("h1").first().text().trim() || $("title").first().text().trim() || "JustPorn collection";
+    return { kind: type, title, url: base, page: pageNo, videos, nextUrl: paging.nextUrl,
+      hasNext: !!paging.nextUrl || pageNo < paging.maxPage,
+      sourceUrl: response.request?.res?.responseUrl || target };
+  }
+
   async search(query, page = 1, limit = 10) {
     const clean = String(query || "").trim().replace(/\s+/g, " ");
     if (!clean) throw new Error("Enter a search term.");

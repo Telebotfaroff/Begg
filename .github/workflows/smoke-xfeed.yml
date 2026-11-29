@@ -1,0 +1,20 @@
+name: Xfeed provider smoke test
+on:
+  push:
+    paths:
+      - "src/providers/xfeed.js"
+      - "scripts/smoke-xfeed.js"
+      - ".github/workflows/smoke-xfeed.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: node scripts/smoke-xfeed.js

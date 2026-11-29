@@ -2,7 +2,6 @@ import "dotenv/config";
 import { Bot, InlineKeyboard } from "grammy";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
-import { xfeed } from "./providers/xfeed.js";
 import { justPorn } from "./providers/justporn.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
@@ -59,9 +58,9 @@ async function showResult(chatId, messageId, index) {
   else await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
-async function runSearch(ctx, query, source = "xfeed") {
-  const provider = source === "justporn" ? justPorn : xfeed;
-  const sourceLabel = source === "justporn" ? "JustPorn" : "Xfeed";
+async function runSearch(ctx, query) {
+  const provider = justPorn;
+  const sourceLabel = "JustPorn";
   const status = await ctx.reply("🔎 Searching " + sourceLabel + "…");
   try {
     const result = await provider.search(query, 1, resultLimit);
@@ -69,7 +68,7 @@ async function runSearch(ctx, query, source = "xfeed") {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
       return;
     }
-    sessions.set(ctx.chat.id, { query: result.query, source, videos: result.videos, total: result.videos.length, index: 0 });
+    sessions.set(ctx.chat.id, { query: result.query, source: "justporn", videos: result.videos, total: result.videos.length, index: 0 });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {
@@ -95,7 +94,7 @@ async function startDownload(ctx, index, options = {}) {
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
-    const provider = session.source === "justporn" ? justPorn : xfeed;
+    const provider = justPorn;
     console.log("[BEGG] Resolving", session.source, "video:", video.id, video.url || "");
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · RESOLVING VIDEO</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Fetching the video page and extracting its media URL…",
@@ -103,7 +102,7 @@ async function startDownload(ctx, index, options = {}) {
     const details = await withTimeout(
       provider.getVideo(video),
       session.source === "justporn" ? 45000 : 60000,
-      (session.source === "justporn" ? "JustPorn" : "Source") + " video-page resolution timed out."
+      "JustPorn" + " video-page resolution timed out."
     );
     if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
     console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "yt-dlp",
@@ -135,7 +134,7 @@ async function startDownload(ctx, index, options = {}) {
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
         status: "Downloading to Colab",
-        detail: "Source: " + (session.source === "justporn" ? "JustPorn" : "Xfeed") + " · Engine: " + (session.source === "justporn" ? "aria2 multi-connection (up to 16)" : "yt-dlp with automatic fallback")
+        detail: "Source: " + "JustPorn" + " · Engine: " + "aria2 multi-connection (up to 16)"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
     }), 30 * 60 * 1000, "Download timed out after 30 minutes.");
@@ -389,7 +388,7 @@ async function handleCatalogCallback(ctx) {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG · Justp</b>\nSearch videos and receive them directly in Telegram.\n\n<code>/search keyword</code> — Xfeed\n<code>/justporn keyword</code> — JustPorn search\n<code>/categories</code> — browse categories + bulk select\n<code>/models</code> — browse models + bulk select\n<code>/help</code> — show commands", { parse_mode: "HTML" });
+  await ctx.reply("🎬 <b>BEGG · Justp</b>\nSearch JustPorn videos and receive them directly in Telegram.\n\n<code>/search keyword</code> — search JustPorn\n<code>/justporn keyword</code> — search JustPorn\n<code>/categories</code> — browse categories + bulk select\n<code>/models</code> — browse models + bulk select\n<code>/help</code> — show commands", { parse_mode: "HTML" });
 });
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -401,13 +400,13 @@ bot.command("justporn", async ctx => {
   if (!isAllowed(ctx)) return;
   const query = ctx.match?.trim();
   if (!query) return ctx.reply("Usage: /justporn keyword");
-  await runSearch(ctx, query, "justporn");
+  await runSearch(ctx, query);
 });
 bot.command("categories", async ctx => { if (isAllowed(ctx)) await openCatalog(ctx, "categories"); });
 bot.command("models", async ctx => { if (isAllowed(ctx)) await openCatalog(ctx, "models"); });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("🎬 BEGG · Justp commands\n/search keyword — search Xfeed\n/justporn keyword — search JustPorn\n/categories — browse categories and bulk-download videos\n/models — browse models and bulk-download videos\n/start — open bot\n/help — show commands");
+  await ctx.reply("🎬 BEGG · Justp commands\n/search keyword — search JustPorn\n/justporn keyword — search JustPorn\n/categories — browse categories and bulk-download videos\n/models — browse models and bulk-download videos\n/start — open bot\n/help — show commands");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
@@ -442,7 +441,7 @@ try {
   console.log("[BEGG] Initializing Telegram Bot API polling…");
   await bot.api.setMyCommands([
     { command: "start", description: "Open BEGG" },
-    { command: "search", description: "Search Xfeed videos" },
+    { command: "search", description: "Search JustPorn videos" },
     { command: "justporn", description: "Search JustPorn videos" },
     { command: "categories", description: "Browse JustPorn categories" },
     { command: "models", description: "Browse JustPorn models" },

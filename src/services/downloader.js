@@ -162,7 +162,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--file-access-retries", "3", "--retry-sleep", "1", "--max-filesize", String(maxBytes),
       "--concurrent-fragments", String(Math.max(1, Math.min(16, Number(process.env.YTDLP_CONCURRENT_FRAGMENTS || 8)))),
       "--remux-video", "mp4", "--merge-output-format", "mp4",
-      "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.speed)s|%(progress.eta)s",
+      "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];
     const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -174,12 +174,15 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       buffer += chunk;
       const lines = buffer.split("\n"); buffer = lines.pop() || "";
       for (const line of lines) {
-        const match = line.trim().match(/^(?:\[download\]\s*)?(\d+)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/);
+        const match = line.trim().match(/^(?:\[download\]\s*)?(\d+)\|(\d+|NA)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/);
         if (!match) continue;
-        const current = Number(match[1]) || 0, total = match[2] === "NA" ? 0 : Number(match[2]) || 0;
-        const speed = match[3] === "NA" ? 0 : Number(match[3]) || 0;
-        const eta = match[4] === "NA" ? null : Number(match[4]);
-        onProgress({ current, total, speed, eta, unit: "bytes" });
+        const current = Number(match[1]) || 0;
+        const exactTotal = match[2] === "NA" ? 0 : Number(match[2]) || 0;
+        const estimatedTotal = match[3] === "NA" ? 0 : Number(match[3]) || 0;
+        const total = exactTotal || estimatedTotal;
+        const speed = match[4] === "NA" ? 0 : Number(match[4]) || 0;
+        const eta = match[5] === "NA" ? null : Number(match[5]);
+        onProgress({ current, total, totalEstimated: !exactTotal && !!estimatedTotal, speed, eta, unit: "bytes" });
       }
     });
     child.stderr.setEncoding("utf8");

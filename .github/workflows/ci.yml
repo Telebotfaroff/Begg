@@ -21,4 +21,21 @@ jobs:
       - run: npm install
       - run: node --check src/index.js && node --check src/providers/xfeed.js && node --check src/providers/justporn.js && node --check src/services/downloader.js && node --check src/services/wzgram.js
       - run: npm test
+      - name: JustPorn live provider smoke test
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from "node:assert/strict";
+          import { justPorn } from "./src/providers/justporn.js";
+          const result = await justPorn.search("asia vargas", 1, 5);
+          assert.ok(result.videos.length > 0, "JustPorn search returned no videos");
+          const video = await justPorn.getVideo({
+            id: "296874",
+            url: "https://www.justporn.com/video/296874/asia-vargas-gets-spit-roasted-in-a-pov-threesome/"
+          });
+          assert.match(video.title, /Asia Vargas/i);
+          assert.ok(video.directUrl, "No direct MP4 URL found in player metadata");
+          assert.ok(video.durationSeconds > 0, "No duration parsed");
+          console.log("JustPorn search:", result.videos.length, "cards");
+          console.log("JustPorn video:", video.title, "|", video.duration, "|", video.qualities.map(x => x.label).join(", "));
+          JS
       - run: python -m py_compile worker/wzgram_uploader.py

@@ -1,3 +1,4 @@
+# Trigger the JustPorn HTML inspection workflow when its capture targets change.
 name: BEGG CI # Justp provider checks
 on:
   push:

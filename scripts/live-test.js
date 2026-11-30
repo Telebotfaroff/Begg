@@ -32,17 +32,52 @@ for (const [name, run] of checks) {
 try {
   const episode = await wh.getEpisodeDetails(sampleEpisode);
   const download = episode.downloadPage ? await wh.getDownloadDetails(episode.downloadPage) : null;
-  const player = episode.playerFrame ? await wh.getPlayerDetails(episode.playerFrame) : await wh.getPlayerDetails(samplePlayer);
-  const candidate = download?.downloadUrl || player.sources?.[0]?.url;
-  if (candidate) {
-    const axios = (await import("axios")).default;
-    const response = await axios.head(candidate,{timeout:20000,maxRedirects:5,validateStatus:()=>true});
-    console.log(JSON.stringify({name:"media HEAD check",ok:response.status>=200&&response.status<400,status:response.status,contentType:response.headers["content-type"]||null,contentLength:response.headers["content-length"]||null,acceptRanges:response.headers["accept-ranges"]||null,url:response.request?.res?.responseUrl||candidate}));
-    if (response.status>=400) failed++;
-  } else {
-    console.log(JSON.stringify({name:"media HEAD check",ok:false,error:"No candidate media URL extracted"}));
-    failed++;
+  const player = await wh.getPlayerDetails(samplePlayer);
+  const alternate = await wh.getPlayerDetails(samplePlayerAlt);
+  console.log(JSON.stringify({
+    name:"download/player extraction",
+    ok:!!download?.downloadUrl && !!(player.sources?.[0]?.url || alternate.sources?.[0]?.url),
+    downloadUrl:download?.downloadUrl || null,
+    primarySourceCount:player.sources?.length || 0,
+    alternateSourceCount:alternate.sources?.length || 0,
+    primarySource:player.sources?.[0]?.url || null
+  }));
+  const candidates = [
+    ["download button target",download?.downloadUrl],
+    ["primary player source",player.sources?.[0]?.url],
+    ["alternate player source",alternate.sources?.[0]?.url]
+  ].filter(row=>row[1]);
+  for (const [label,candidate] of candidates) {
+    try {
+      const axios = (await import("axios")).default;
+      const response = await axios.get(candidate,{
+        headers:{Range:"bytes=0-1048575",Referer:"https://watchhentai.net/"},
+        responseType:"stream",timeout:25000,maxRedirects:8,validateStatus:()=>true
+      });
+      const chunks=[];
+      let size=0;
+      const firstChunk = await new Promise((resolve,reject)=>{
+        response.data.on("data",chunk=>{
+          chunks.push(chunk); size+=chunk.length;
+          if(size>=64){response.data.destroy();resolve(Buffer.concat(chunks));}
+        });
+        response.data.on("end",()=>resolve(Buffer.concat(chunks)));
+        response.data.on("error",err=>err.code==="ERR_STREAM_PREMATURE_CLOSE"?resolve(Buffer.concat(chunks)):reject(err));
+      });
+      const head=firstChunk.subarray(0,64);
+      const isMp4=head.length>=8 && head.toString("ascii",4,8)==="ftyp";
+      console.log(JSON.stringify({name:"media partial download",target:label,status:response.status,bytesReceived:firstChunk.length,isMp4,contentType:response.headers["content-type"]||null,contentRange:response.headers["content-range"]||null,finalUrl:response.request?.res?.responseUrl||candidate}));
+      if(response.status>=400 || !isMp4) failed++;
+    } catch(error) {
+      failed++;
+      console.error(JSON.stringify({name:"media partial download",target:label,ok:false,error:error.message}));
+    }
   }
+  if(!candidates.length) {
+    failed++;
+    console.error(JSON.stringify({name:"media partial download",ok:false,error:"No candidate media URL extracted"}));
+  }
+
 } catch(error) {
   failed++;
   console.error(JSON.stringify({name:"media HEAD check",ok:false,error:error.message}));

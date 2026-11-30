@@ -22,5 +22,20 @@ jobs:
         run: npm install
       - name: Unit tests
         run: npm test
-      - name: Live provider tests
-        run: npm run test:live
+      - name: Live provider and download checks
+        id: live
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p reports/live
+          npm run test:live 2>&1 | tee reports/live/download-test.log
+      - name: Upload live download report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchhentai-download-test
+          path: reports/live/download-test.log
+          if-no-files-found: warn
+      - name: Fail if live download checks failed
+        if: steps.live.outcome == 'failure'
+        run: exit 1

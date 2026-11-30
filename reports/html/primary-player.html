@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html itemscope itemprop="VideoObject" itemtype="https://schema.org/VideoObject" lang="en" dir="ltr">
+<head>
+<style>
+#overlay,a.button{color:#fff;text-align:center}
+#overlay{position:absolute;width:322px;height:250px;top:50%;left:50%;margin:-126px 0 0 -158px;display:none}
+.responsive-iframe{position:relative;border:none;top:0;left:0;bottom:0;right:0;width:100%;height:100%}
+.closeBTN{top:-10px;right:1px;width:22px;height:22px;display:block;position:absolute;z-index:9999}
+.jwplayer.jw-flag-aspect-mode{min-height:100%;max-height:100%}
+a.button{display:inline-block;padding:.3em 1.2em;margin:0 .1em .1em 0;border:.16em solid rgba(255,255,255,0);border-radius:2em;box-sizing:border-box;text-decoration:none;font-family:Figtree,sans-serif;font-weight:700;text-shadow:0 .04em .04em rgba(0,0,0,.35);transition:.2s}
+a.button:hover{border-color:#fff}
+@media all and (max-width:30em){a.button{display:block;margin:.2em auto}}
+body,html{padding:0;margin:0;height:100%}
+body.jwplayer{font-family:Figtree,sans-serif}
+#player{width:100%!important;height:100%!important;overflow:hidden;background-color:#000}
+.jw-icon-rewind,.jw-icon-cast{display:none!important}
+/* Control priority: small-player play UX; custom button widths handled in JS */
+#player.jwplayer.jw-flag-small-player:not(.jw-flag-audio-player):not(.jw-flag-ads) .jw-controlbar .jw-button-container>.jw-icon-playback{display:flex}
+#player.jwplayer.jw-flag-small-player:not(.jw-state-idle):not(.jw-state-buffering):not(.jw-flag-ads) .jw-display-icon-display{display:none}
+#player.jwplayer .jw-controlbar,#player.jwplayer .jw-slider-time{touch-action:none;overscroll-behavior:none}
+</style>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Player - WatchHentai.net</title>
+<link rel="stylesheet" id="google-fonts-css" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&#038;display=swap" type="text/css" media="all">
+<link rel="preconnect" href="https://hstorage.xyz/">
+<link rel="preload" as="image" href="https://watchhentai.net/uploads/2026/otonari-no-nie/2/1.jpg">
+<script src="https://watchhentai.net/wp-content/themes/watchhentai/assets/jwplayer/jwplayer.js?ver=2.5.5.444"></script>
+<script type="text/javascript">jwplayer.key="64HPbvSQorQcd52B8XFuhMtEoitbvY/EXJmMBfKcXZQU2Rnn";</script>
+<script type="text/javascript">var jw = {"file":"MF9Lc2UnanB9XE9UYCpIRm04WUNmJEVfZF9OTm0gXX9qJF5UfyVGXmUhQlpnUkFDbiVaaXg2aUVkXkxPZXt1Q2x0RHg5O1xKf1R-d2NEJHt2I2JQK0BGbCBDWnI","image":"https:\/\/watchhentai.net\/uploads\/2026\/otonari-no-nie\/2\/1.jpg","color":"#febc10","link":"https:\/\/watchhentai.net","logo":"","auto":"false","text":"watchhentai.net","lposi":"top-left","flash":"https:\/\/watchhentai.net\/wp-content\/themes\/watchhentai\/assets\/jwplayer\/jwplayer.flash.swf"};</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoObject","thumbnailUrl":"https://watchhentai.net/uploads/2026/otonari-no-nie/2/1.jpg","duration":"PT24M50S","contentUrl":"https://hstorage.xyz/files/O/otonari-no-nie/otonari-no-nie-2-raw.mp4","embedUrl":"https://hstorage.xyz/files/O/otonari-no-nie/otonari-no-nie-2-raw.mp4"}</script>
+</head>
+<body class="jwplayer">
+<div id="player"></div>
+<div id="overlay" class="overlay">
+<a href="javascript:void(0)"><img src="https://watchhentai.net/wp-content/themes/watchhentai/assets/img/close.png" class="closeBTN" id="button" /></a>
+<iframe src="//a.magsrv.com/iframe.php?idzone=6022704&size=300x250" width="300" height="250" scrolling="no" marginwidth="0" marginheight="0" frameborder="0"></iframe>
+</div><script type="text/javascript">
+function whDecodeMediaUrl(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var x=atob(s),k=13,r="";for(var i=0;i<x.length;i++){r+=String.fromCharCode(x.charCodeAt(i)^((k+i%17)&255));}return atob(r.split("").reverse().join(""));}var whJwSources = [{"file":"MF9Lc2UnanB9XE9UYCpIRm04WUNmJEVfZF9OTm0gXX9qJF5UfyVGXmUhQlpnUkFDbiVaaXg2aUVkXkxPZXt1Q2x0RHg5O1xKf1R-d2NEJHt2I2JQK0BGbCBDWnI","type":"video\/mp4"}];
+whJwSources.forEach(function (s) { s.file = whDecodeMediaUrl(s.file); });
+const player = jwplayer('player').setup({
+	image: jw.image,
+		mute: false,
+	volume: 50,
+	autostart: jw.auto,
+	repeat: false,
+	abouttext: jw.text,
+	aboutlink: jw.link,
+	controls: true,
+	skin: { active: jw.color },
+	logo: { file: jw.logo, hide: true, link: jw.link, margin: '15', position: jw.lposi },
+		sources: whJwSources,
+		aspectratio: "16:9",
+	startparam: "start",
+	primary: "html5",
+	preload: "none",
+	width: "100%",
+	height: "100%"
+});
+
+var whControlMinWidth = { download: 320, rewind: 280, forward: 250 };
+
+function whSetBtnVisible(node, show) {
+	if (!node) return;
+	if (show) node.style.removeProperty('display');
+	else node.style.display = 'none';
+}
+
+function whSyncControlPriority() {
+	var root = document.getElementById('player');
+	if (!root) return;
+	var w = (typeof player.getWidth === 'function' && player.getWidth()) || root.clientWidth || 0;
+	whSetBtnVisible(root.querySelector('[button="download"]'), w >= whControlMinWidth.download);
+	whSetBtnVisible(root.querySelector('[button="rewind"]'), w >= whControlMinWidth.rewind);
+	whSetBtnVisible(root.querySelector('[button="forward"]'), w >= whControlMinWidth.forward);
+}
+
+function whArrangeControlButtons() {
+	var list = document.getElementsByClassName('jw-button-container');
+	if (!list.length) return;
+	var bar = list[0];
+	var root = document.getElementById('player');
+	var rewind = document.querySelector('[button="rewind"]');
+	var forward = document.querySelector('[button="forward"]');
+	var download = document.querySelector('[button="download"]');
+	var fullscreen = root ? root.querySelector('.jw-controlbar .jw-icon-fullscreen') : null;
+	if (rewind && bar.childNodes[2]) bar.insertBefore(rewind, bar.childNodes[2]);
+	if (forward && bar.childNodes[4]) bar.insertBefore(forward, bar.childNodes[4]);
+	if (download) {
+		if (fullscreen && fullscreen.parentNode) {
+			fullscreen.parentNode.insertBefore(download, fullscreen);
+		} else {
+			bar.appendChild(download);
+		}
+	}
+	whSyncControlPriority();
+}
+
+var dooJwReadySent = false;
+player.on('ready', function () {
+	whArrangeControlButtons();
+	var video = document.querySelector('#player video');
+	if (video) {
+		try {
+			video.disableRemotePlayback = true;
+		} catch (e) {}
+		try {
+			video.setAttribute('controlsList', 'noremoteplayback');
+		} catch (e) {}
+		if (video.hasAttribute('controls')) {
+			video.removeAttribute('controls');
+		}
+	}
+	if (dooJwReadySent) return;
+	dooJwReadySent = true;
+	if (window.parent && window.parent !== window) {
+		window.parent.postMessage({ type: 'dooplay-jw-ready' }, window.location.origin);
+	}
+});
+
+player.on('resize', whSyncControlPriority);
+
+player.addButton(
+	"https://watchhentai.net/wp-content/themes/watchhentai/assets/img/download.png",
+	"download",
+	function() { window.open('https://watchhentai.net/download/otonari-no-nie-episode-2-id-01/'); },
+	"download"
+);
+
+player.on("beforePlay", whArrangeControlButtons);
+
+player.addButton('<svg xmlns="http://www.w3.org/2000/svg" class="jw-svg-icon jw-svg-icon-rewind2" viewBox="0 0 240 240" focusable="false"><path d="m 25.993957,57.778 v 125.3 c 0.03604,2.63589 2.164107,4.76396 4.8,4.8 h 62.7 v -19.3 h -48.2 v -96.4 H 160.99396 v 19.3 c 0,5.3 3.6,7.2 8,4.3 l 41.8,-27.9 c 2.93574,-1.480087 4.13843,-5.04363 2.7,-8 -0.57502,-1.174985 -1.52502,-2.124979 -2.7,-2.7 l -41.8,-27.9 c -4.4,-2.9 -8,-1 -8,4.3 v 19.3 H 30.893957 c -2.689569,0.03972 -4.860275,2.210431 -4.9,4.9 z m 163.422413,73.04577 c -3.72072,-6.30626 -10.38421,-10.29683 -17.7,-10.6 -7.31579,0.30317 -13.97928,4.29374 -17.7,10.6 -8.60009,14.23525 -8.60009,32.06475 0,46.3 3.72072,6.30626 10.38421,10.29683 17.7,10.6 7.31579,-0.30317 13.97928,-4.29374 17.7,-10.6 8.60009,-14.23525 8.60009,-32.06475 0,-46.3 z m -17.7,47.2 c -7.8,0 -14.4,-11 -14.4,-24.1 0,-13.1 6.6,-24.1 14.4,-24.1 7.8,0 14.4,11 14.4,24.1 0,13.1 -6.5,24.1 -14.4,24.1 z m -47.77056,9.72863 v -51 l -4.8,4.8 -6.8,-6.8 13,-12.99999 c 3.02543,-3.03598 8.21053,-0.88605 8.2,3.4 v 62.69999 z"></path></svg>', 'Avançar 10s', function () {
+	var seek = 0, time = player.getPosition() + 10;
+	seek = time <= 0 ? 0 : time;
+	player.seek(seek);
+	return true;
+}, 'forward');
+
+player.addButton('<svg xmlns="http://www.w3.org/2000/svg" class="jw-svg-icon jw-svg-icon-rewind" viewBox="0 0 240 240" focusable="false"><path d="M113.2,131.078a21.589,21.589,0,0,0-17.7-10.6,21.589,21.589,0,0,0-17.7,10.6,44.769,44.769,0,0,0,0,46.3,21.589,21.589,0,0,0,17.7,10.6,21.589,21.589,0,0,0,17.7-10.6,44.769,44.769,0,0,0,0-46.3Zm-17.7,47.2c-7.8,0-14.4-11-14.4-24.1s6.6-24.1,14.4-24.1,14.4,11,14.4,24.1S103.4,178.278,95.5,178.278Zm-43.4,9.7v-51l-4.8,4.8-6.8,-6.8,13-13a4.8,4.8,0,0,1,8.2,3.4v62.7l-9.6-.1Zm162-130.2v125.3a4.867,4.867,0,0,1-4.8,4.8H146.6v-19.3h48.2v-96.4H79.1v19.3c0,5.3-3.6,7.2-8,4.3l-41.8-27.9a6.013,6.013,0,0,1-2.7-8,5.887,5.887,0,0,1,2.7-2.7l41.8-27.9c4.4-2.9,8-1,8,4.3v19.3H209.2A4.974,4.974,0,0,1,214.1,57.778Z"></path></svg>', 'Voltar 10s', function () {
+	var seek = 0, time = player.getPosition() - 10;
+	seek = time <= 0 ? 0 : time;
+	player.seek(seek);
+	return true;
+}, 'rewind');
+
+whArrangeControlButtons();
+
+window.addEventListener("message", function(e) {
+	if (e.data == 'autoplay') {
+		player.play();
+		var vid = document.getElementsByTagName("video")[0];
+		if (vid.requestFullscreen) {
+			vid.requestFullscreen();
+		} else if (vid.mozRequestFullScreen) {
+			vid.mozRequestFullScreen();
+		} else if (vid.webkitRequestFullscreen) {
+			vid.webkitRequestFullscreen();
+		}
+	}
+});
+
+window.onorientationchange = function(e) {
+	if (e.landscape) {
+		var vid = document.getElementsByTagName("video")[0];
+		if (vid.requestFullscreen) {
+			vid.requestFullscreen();
+		} else if (vid.mozRequestFullScreen) {
+			vid.mozRequestFullScreen();
+		} else if (vid.webkitRequestFullscreen) {
+			vid.webkitRequestFullscreen();
+		}
+	}
+};
+</script>
+<script type="text/javascript">
+function dooFadeOut(el, duration) {
+	if (!el) return;
+	duration = duration || 400;
+	el.style.transition = 'opacity ' + duration + 'ms ease';
+	el.style.opacity = '1';
+	requestAnimationFrame(function () { el.style.opacity = '0'; });
+	setTimeout(function () { el.style.display = 'none'; }, duration);
+}
+window.onload = function() {
+	var overlay = document.getElementById("overlay");
+	if (overlay) overlay.style.display = "block";
+};
+var overlayClose = document.getElementById("button");
+if (overlayClose) {
+	overlayClose.addEventListener("click", function() {
+		dooFadeOut(document.getElementById("overlay"));
+	});
+}
+</script>
+</body>
+</html>

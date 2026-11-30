@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Player - WatchHentai.net</title>
+<link rel="stylesheet" href="https://watchhentai.net/wp-content/themes/watchhentai/assets/videojs/v10/cdn/skin.css?ver=10.0.0-beta.26">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,300..900;1,300..900&#038;display=swap" type="text/css" media="all">
+<style>
+html,body{margin:0;padding:0;height:100%;width:100%;overflow:hidden;background:#000;font-family:Figtree,sans-serif}
+.wh-vjs-shell{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;overflow:hidden;background:#000}
+.wh-vjs-shell video-player{display:block;width:100%;height:auto;max-height:100%;aspect-ratio:16/9;flex-shrink:0;--media-border-radius:0;--media-video-border-radius:0;--media-object-fit:contain}
+.wh-vjs-shell video-player video-skin{display:block;width:100%;height:100%}
+/* Mobile control safe area — mirrors JW8 geometry (parent .pframe @474px: calc((100vw * 9 / 16) + 120px); JW #player height:100% + aspectratio 16:9). */
+@media (max-width:474px){
+.wh-vjs-shell{align-items:stretch;justify-content:flex-start}
+.wh-vjs-shell video-player:not(:fullscreen){height:100%;max-height:100%;aspect-ratio:auto;flex-shrink:1}
+}
+.wh-vjs-shell video-player:fullscreen,
+.wh-vjs-shell:fullscreen video-player{height:auto;max-height:100%;aspect-ratio:16/9;flex-shrink:0}
+#overlay,a.button{color:#fff;text-align:center}
+#overlay{position:absolute;width:322px;height:250px;top:50%;left:50%;margin:-126px 0 0 -158px;display:none;z-index:20}
+.responsive-iframe{position:relative;border:none;top:0;left:0;bottom:0;right:0;width:100%;height:100%}
+.closeBTN{top:-10px;right:1px;width:22px;height:22px;display:block;position:absolute;z-index:9999}
+a.button{display:inline-block;padding:.3em 1.2em;margin:0 .1em .1em 0;border:.16em solid rgba(255,255,255,0);border-radius:2em;box-sizing:border-box;text-decoration:none;font-weight:700;text-shadow:0 .04em .04em rgba(0,0,0,.35);transition:.2s}
+a.button:hover{border-color:#fff}
+@media all and (max-width:30em){a.button{display:block;margin:.2em auto}}
+</style>
+</head>
+<body class="videojs-player">
+<div class="wh-vjs-shell">
+<video-player id="wh-video-player">
+<video-skin>
+<video slot="media" id="wh-video-media" playsinline webkit-playsinline preload="none" poster="https://watchhentai.net/uploads/2026/otonari-no-nie/2/1.jpg"></video>
+</video-skin>
+</video-player>
+</div>
+<div id="overlay" class="overlay">
+<a href="javascript:void(0)"><img src="https://watchhentai.net/wp-content/themes/watchhentai/assets/img/close.png" class="closeBTN" id="button" /></a>
+<iframe src="//a.magsrv.com/iframe.php?idzone=6022704&size=300x250" width="300" height="250" scrolling="no" marginwidth="0" marginheight="0" frameborder="0"></iframe>
+</div><script type="module" src="https://watchhentai.net/wp-content/themes/watchhentai/assets/videojs/v10/cdn/video.js?ver=10.0.0-beta.26"></script>
+<script type="module">
+function whDecodeMediaUrl(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var x=atob(s),k=13,r="";for(var i=0;i<x.length;i++){r+=String.fromCharCode(x.charCodeAt(i)^((k+i%17)&255));}return atob(r.split("").reverse().join(""));}var whVjsSources = [{"label":"Auto","file":"MF9Lc2UnanB9XE9UYCpIRm04WUNmJEVfZF9OTm0gXX9qJF5UfyVGXmUhQlpnUkFDbiVaaXg2aUVkXkxPZXt1Q2x0RHg5O1xKf1R-d2NEJHt2I2JQK0BGbCBDWnI","selected":true}];
+whVjsSources.forEach(function (s) { s.file = whDecodeMediaUrl(s.file); });
+var whVjsInitial = whVjsSources.find(function (s) { return s.selected; }) || whVjsSources[0];
+var whVjsHasQualities = false;
+
+function whVjsGetMedia() {
+	return document.getElementById('wh-video-media');
+}
+
+function whVjsSwitchQuality(newSrc) {
+	var video = whVjsGetMedia();
+	if (!video || !newSrc || video.currentSrc === newSrc || video.src === newSrc) {
+		return;
+	}
+	var ct = video.currentTime;
+	var paused = video.paused;
+	var vol = video.volume;
+	var muted = video.muted;
+	video.src = newSrc;
+	video.load();
+	function restore() {
+		video.removeEventListener('loadedmetadata', restore);
+		if (ct > 0) {
+			video.currentTime = ct;
+		}
+		video.volume = vol;
+		video.muted = muted;
+		if (!paused) {
+			var playPromise = video.play();
+			if (playPromise && playPromise.catch) {
+				playPromise.catch(function () {});
+			}
+		}
+	}
+	video.addEventListener('loadedmetadata', restore);
+}
+
+function whVjsFindSourceIndex(source) {
+	return whVjsSources.findIndex(function (row) {
+		return row.file === source.file;
+	});
+}
+
+function whVjsGetQualityMenuItem(skinRoot) {
+	return skinRoot.querySelector('media-menu-item[data-wh-mp4-quality]')
+		|| skinRoot.querySelector('media-menu-item[commandfor="settings-quality-menu"]');
+}
+
+function whVjsUpdateQualityHint(skinRoot, index) {
+	var hint = skinRoot.querySelector('.wh-vjs-quality-hint');
+	var source = whVjsSources[index];
+	if (hint && source) {
+		hint.textContent = source.label;
+	}
+}
+
+function whVjsPrepareQualityMenuItem(qualityItem, initialIndex) {
+	qualityItem.removeAttribute('type');
+	qualityItem.removeAttribute('data-setting');
+	qualityItem.setAttribute('data-wh-mp4-quality', '1');
+	qualityItem.setAttribute('data-availability', 'available');
+	qualityItem.removeAttribute('aria-disabled');
+
+	var hint = qualityItem.querySelector('media-menu-item-value');
+	if (hint) {
+		var hintSpan = document.createElement('span');
+		hintSpan.className = 'media-menu__hint-label wh-vjs-quality-hint';
+		hintSpan.textContent = whVjsSources[initialIndex] ? whVjsSources[initialIndex].label : '';
+		hint.replaceWith(hintSpan);
+	}
+}
+
+function whVjsCreateQualityRadioItem(skinRoot, source, index) {
+	var template = skinRoot.querySelector('media-playback-rate-radio-group template');
+	var item;
+	if (template && template.content.firstElementChild) {
+		item = template.content.firstElementChild.cloneNode(true);
+	} else {
+		item = document.createElement('media-menu-radio-item');
+		item.innerHTML = '<span data-part="label"></span><media-menu-item-indicator force-mount class="media-menu__indicator"></media-menu-item-indicator>';
+	}
+	item.className = 'media-menu__item';
+	item.value = String(index);
+	var label = item.querySelector('[data-part="label"]');
+	if (label) {
+		label.textContent = source.label;
+	} else {
+		item.textContent = source.label;
+	}
+	return item;
+}
+
+function whVjsInitQualityMenu(skinRoot) {
+	if (!whVjsHasQualities || whVjsSources.length < 2) {
+		return;
+	}
+	var qualityItem = skinRoot.querySelector('media-menu-item[type="quality"]')
+		|| skinRoot.querySelector('media-menu-item[commandfor="settings-quality-menu"]');
+	var qualityMenu = skinRoot.querySelector('#settings-quality-menu');
+	var oldGroup = qualityMenu && qualityMenu.querySelector('media-quality-radio-group, media-menu-radio-group[data-wh-mp4-quality-group]');
+	if (!qualityItem || !qualityMenu || !oldGroup) {
+		return;
+	}
+	var initialIndex = Math.max(0, whVjsFindSourceIndex(whVjsInitial));
+	whVjsPrepareQualityMenuItem(qualityItem, initialIndex);
+
+	if (oldGroup.matches('media-quality-radio-group')) {
+		var group = document.createElement('media-menu-radio-group');
+		group.className = 'media-menu__group';
+		group.setAttribute('data-wh-mp4-quality-group', '1');
+		group.value = String(initialIndex);
+		whVjsSources.forEach(function (source, index) {
+			group.appendChild(whVjsCreateQualityRadioItem(skinRoot, source, index));
+		});
+		group.addEventListener('value-change', function (event) {
+			var index = parseInt(event.detail && event.detail.value, 10);
+			if (Number.isNaN(index) || !whVjsSources[index]) {
+				return;
+			}
+			group.value = String(index);
+			whVjsSwitchQuality(whVjsSources[index].file);
+			whVjsUpdateQualityHint(skinRoot, index);
+		});
+		oldGroup.replaceWith(group);
+	} else {
+		oldGroup.value = String(initialIndex);
+	}
+
+	whVjsUpdateQualityHint(skinRoot, initialIndex);
+}
+
+function whVjsWaitForSettingsMenu(callback, attempts) {
+	attempts = attempts || 0;
+	var skin = document.querySelector('video-skin');
+	var skinRoot = skin && skin.shadowRoot;
+	var speedItem = skinRoot && skinRoot.querySelector('media-playback-rate-radio-group media-menu-radio-item');
+	if (skinRoot && speedItem) {
+		callback(skinRoot);
+		return;
+	}
+	if (attempts < 30) {
+		requestAnimationFrame(function () {
+			whVjsWaitForSettingsMenu(callback, attempts + 1);
+		});
+	}
+}
+
+function whVjsNotifyReady() {
+	if (window.parent && window.parent !== window) {
+		window.parent.postMessage({ type: 'dooplay-videojs-ready' }, window.location.origin);
+	}
+}
+
+Promise.all([
+	customElements.whenDefined('video-player'),
+	customElements.whenDefined('video-skin'),
+]).then(function () {
+	var video = whVjsGetMedia();
+	if (!video) {
+		return;
+	}
+	if (whVjsInitial && whVjsInitial.file) {
+		video.src = whVjsInitial.file;
+	}
+	whVjsWaitForSettingsMenu(function (skinRoot) {
+		whVjsInitQualityMenu(skinRoot);
+	});
+	whVjsNotifyReady();
+});
+
+window.addEventListener('message', function (e) {
+	if (e.data !== 'autoplay') {
+		return;
+	}
+	var video = whVjsGetMedia();
+	if (!video) {
+		return;
+	}
+	var playPromise = video.play();
+	if (playPromise && playPromise.catch) {
+		playPromise.catch(function () {});
+	}
+	var playerRoot = document.getElementById('wh-video-player');
+	if (playerRoot && playerRoot.requestFullscreen) {
+		playerRoot.requestFullscreen();
+	} else if (video.webkitEnterFullscreen) {
+		video.webkitEnterFullscreen();
+	}
+});
+
+window.onorientationchange = function () {
+	if (!window.orientation || Math.abs(window.orientation) === 90) {
+		var video = whVjsGetMedia();
+		var playerRoot = document.getElementById('wh-video-player');
+		if (playerRoot && playerRoot.requestFullscreen) {
+			playerRoot.requestFullscreen();
+		} else if (video && video.webkitEnterFullscreen) {
+			video.webkitEnterFullscreen();
+		}
+	}
+};
+</script>
+<script type="text/javascript">
+function dooFadeOut(el, duration) {
+	if (!el) return;
+	duration = duration || 400;
+	el.style.transition = 'opacity ' + duration + 'ms ease';
+	el.style.opacity = '1';
+	requestAnimationFrame(function () { el.style.opacity = '0'; });
+	setTimeout(function () { el.style.display = 'none'; }, duration);
+}
+window.onload = function () {
+	var overlay = document.getElementById('overlay');
+	if (overlay) overlay.style.display = 'block';
+};
+var overlayClose = document.getElementById('button');
+if (overlayClose) {
+	overlayClose.addEventListener('click', function () {
+		dooFadeOut(document.getElementById('overlay'));
+	});
+}
+</script>
+</body>
+</html>

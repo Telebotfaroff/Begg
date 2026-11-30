@@ -46,6 +46,10 @@ Open [WatchHentai_Download_Test.ipynb](colab/WatchHentai_Download_Test.ipynb) in
 
 Telegram upload uses Pyrogram over MTProto. At runtime, enter your Telegram API ID, API hash, bot token, and destination chat ID (or channel username). The notebook prompts for credentials rather than storing them in the notebook. The bot must be able to post in the destination chat.
 
+## Google Colab download and Telegram upload
+
+Open [WatchHentai_Download_Test.ipynb](colab/WatchHentai_Download_Test.ipynb) in Google Colab. After the MP4 download and validation steps, the optional Telegram upload cell uses **WZGram MTProto**, not Pyrogram. It installs the pinned WZGram commit used by BEGG, starts the branch-local `worker/wzgram_uploader.py`, and streams upload progress back to the notebook. Enter `API_ID`, `API_HASH`, `BOT_TOKEN`, and a numeric destination chat ID when prompted. The bot must be able to post in that chat.
+
 ## Development
 
 ```bash

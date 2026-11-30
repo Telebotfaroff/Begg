@@ -101,6 +101,8 @@ async function uploadToTelegram(ctx, file, metadata, thumbnail, caption) {
   const jobId = randomUUID();
   const progressMessage = await ctx.reply("⬆️ Preparing Telegram upload…");
   let lastEdit = 0;
+  let resolveUpload;
+  const uploadDone = new Promise(resolve => { resolveUpload = resolve; });
   const task = {
     handle: async event => {
       if (event.event === "progress") {
@@ -113,6 +115,7 @@ async function uploadToTelegram(ctx, file, metadata, thumbnail, caption) {
           `⬆️ Uploading… ${percent}%\n${mb(event.current)} / ${mb(event.total)} MiB`).catch(() => {});
       } else if (event.event === "success") {
         pending.delete(jobId);
+        resolveUpload();
         await ctx.api.editMessageText(ctx.chat.id, progressMessage.message_id, "✅ Uploaded to Telegram.");
       } else if (event.event === "failure") {
         pending.delete(jobId);
@@ -126,6 +129,7 @@ async function uploadToTelegram(ctx, file, metadata, thumbnail, caption) {
     path: file, caption, duration: metadata.duration,
     width: metadata.width, height: metadata.height, thumbnail
   }) + "\n");
+  return uploadDone;
 }
 
 bot.command("start", ctx => ctx.reply(
@@ -140,7 +144,7 @@ bot.on("message:text", async ctx => {
   if (allowed.size && !allowed.has(userId)) return ctx.reply("⛔ You are not authorized to use this bot.");
   const match = ctx.message.text.match(/https?:\/\/watchhentai\.net\/videos\/[^\s]+/i);
   if (!match) return ctx.reply("Send a WatchHentai episode URL, for example: https://watchhentai.net/videos/…");
-  if (activeChats.has(ctx.chat.id)) return ctx.reply("⏳ A job is already running in this chat. Please wait.");
+  if (activeChats.size) return ctx.reply("⏳ Another upload is already running. Please wait for it to finish.");
   activeChats.add(ctx.chat.id);
   const id = randomUUID();
   const file = path.join(storage, `${id}.mp4`);

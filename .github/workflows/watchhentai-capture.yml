@@ -37,9 +37,12 @@ jobs:
           capture episodes-index "https://watchhentai.net/episodes/"
           capture series-detail "https://watchhentai.net/series/otonari-no-nie-id-01/"
           capture video-detail "https://watchhentai.net/videos/otonari-no-nie-episode-2-id-01/"
+          capture download-detail "https://watchhentai.net/download/otonari-no-nie-episode-2-id-01/"
+          capture primary-player "https://watchhentai.net/player/71700/1/mp4/"
+          capture alternate-player "https://watchhentai.net/player-alt/71700/1/mp4/"
           cat > reports/capture-summary.txt <<'EOF'
           WatchHentai page capture
-          Pages: homepage, series index, episodes index, series detail, video detail.
+          Pages: homepage, series index, episodes index, series detail, video detail, download page, primary player, alternate player.
           Raw HTML is stored in reports/html/.
           EOF
       - name: Commit captured HTML

@@ -99,19 +99,18 @@ async function startDownload(ctx, index, options = {}) {
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · RESOLVING VIDEO</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Fetching the video page and extracting its media URL…",
       { parse_mode: "HTML" }).catch(() => {});
-    const details = await withTimeout(
-      provider.getVideo(video),
-      session.source === "justporn" ? 45000 : 60000,
-      "JustPorn" + " video-page resolution timed out."
-    );
-    if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
-    console.log("[BEGG] Media resolved:", details.id, "strategy:", details.downloadStrategy || "aria2/axios",
-      "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
-    await ctx.api.editMessageText(chatId, status.message_id,
-      "🟠 <b>BEGG · MEDIA FOUND</b>\n\n📄 <b>" + title + "</b>\n\n🔗 Media URL extracted. Checking server range support and starting download…",
-      { parse_mode: "HTML" }).catch(() => {});
-    let lastUpdate = 0;
-    const file = await withTimeout(downloadVideo(details, storage, async progress => {
+    let details, file, lastUpdate = 0;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      details = await withTimeout(provider.getVideo(video), 45000, "JustPorn video-page resolution timed out.");
+      if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
+      console.log("[BEGG] Media resolved:", details.id, "attempt:", attempt, "strategy:", details.downloadStrategy || "aria2/axios",
+        "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
+      await ctx.api.editMessageText(chatId, status.message_id,
+        "🟠 <b>BEGG · MEDIA FOUND</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🔗 Media URL extracted. Checking server range support and starting download…",
+        { parse_mode: "HTML" }).catch(() => {});
+      lastUpdate = 0;
+      try {
+        file = await withTimeout(downloadVideo(details, storage, async progress => {
       if (progress.stage) {
         const stageText = progress.stage === "checking-range" ? "Checking whether the media server supports parallel byte-range downloads…" :
           progress.stage === "starting-aria2" ? "Starting aria2 multi-connection download…" :
@@ -137,7 +136,18 @@ async function startDownload(ctx, index, options = {}) {
         detail: "Source: " + "JustPorn" + " · Engine: " + "aria2 multi-connection (up to 16)"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
-    }), 30 * 60 * 1000, "Download timed out after 30 minutes.");
+
+        }), 30 * 60 * 1000, "Download timed out after 30 minutes.");
+        break;
+      } catch (error) {
+        console.warn("[BEGG] Download attempt " + attempt + " failed:", error.message);
+        if (attempt === 2) throw error;
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "🔄 <b>BEGG · REFRESHING MEDIA URL</b>\\n\\n📄 <b>" + title + "</b>\\n\\nThe first response was invalid. Fetching a fresh JustPorn player URL and retrying…",
+          { parse_mode: "HTML" }).catch(() => {});
+      }
+    }
+    if (!file) throw new Error("JustPorn download failed validation.");
 
     const downloadFinishedAt = Date.now();
     await ctx.api.editMessageText(chatId, status.message_id,

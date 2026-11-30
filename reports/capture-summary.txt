@@ -1,0 +1,3 @@
+WatchHentai page capture
+Pages: homepage, series index, episodes index, series detail, video detail.
+Raw HTML is stored in reports/html/.

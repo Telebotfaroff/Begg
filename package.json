@@ -1,0 +1,18 @@
+{
+  "name": "begg-watchhentai-provider",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Independent WatchHentai scraper/provider for BEGG",
+  "scripts": {
+    "test": "node --test",
+    "test:live": "node scripts/live-test.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "cheerio": "^1.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,51 @@
+# BEGG · WatchHentai provider
+
+Independent provider implementation for the `watchhentai` branch.
+
+## Site structure confirmed from captured HTML
+
+- Homepage: `/`
+- Series archive: `/series/`, paginated as `/series/page/{n}/`
+- Episodes archive: `/videos/`, paginated as `/videos/page/{n}/`
+- Series detail: `/series/{slug}/`
+- Episode detail: `/videos/{slug}/`
+- Download page: `/download/{slug}/`
+- Primary player: `/player/{postId}/1/mp4/`
+- Alternate player: `/player-alt/{postId}/1/mp4/`
+
+The site is WordPress with Dooplay-style post types:
+- `tvshows` for series
+- `episodes` for individual episodes
+
+## Provider API
+
+```js
+import * as watchhentai from "./src/providers/watchhentai.js";
+
+await watchhentai.getHomepage();
+await watchhentai.getSeriesPage(1);
+await watchhentai.getEpisodesPage(1);
+await watchhentai.getSeriesDetails("https://watchhentai.net/series/...");
+await watchhentai.getEpisodeDetails("https://watchhentai.net/videos/...");
+await watchhentai.getDownloadDetails("https://watchhentai.net/download/...");
+await watchhentai.getPlayerDetails("https://watchhentai.net/player/...");
+await watchhentai.search("query");
+```
+
+All methods return normalized JSON objects. Pagination URLs are returned from the page's rel=next/prev tags.
+
+## Download resolution
+
+The episode page links to a dedicated `/download/{slug}/` page. The initial HTML contains a `data-download-url` attribute under `.dl-gate`; the provider extracts it without needing to wait for the countdown UI.
+
+The player endpoints contain an obfuscated MP4 URL. `getPlayerDetails()` extracts and decodes the player source. The decoder is isolated so it can be validated against live player HTML before it is used as a fallback.
+
+## Development
+
+```bash
+npm install
+npm test
+npm run test:live
+```
+
+`npm run test:live` checks homepage, series archive, episode archive, sample series, episode, download page, and both player endpoints. It reports extraction results and checks HTTP response headers for the candidate media URL; it does not download the full video.

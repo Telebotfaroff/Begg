@@ -1,0 +1,51 @@
+name: WatchHentai HTML reconnaissance
+
+on:
+  push:
+    branches: [watchhentai]
+    paths-ignore:
+      - "reports/**"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: watchhentai
+          persist-credentials: true
+      - name: Capture page HTML
+        run: |
+          mkdir -p reports/html
+          UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
+          capture() {
+            name="$1"
+            url="$2"
+            echo "Fetching $url"
+            curl -L --retry 3 --retry-delay 2 --max-time 45 \
+              -A "$UA" -H 'Accept: text/html,application/xhtml+xml' \
+              -H 'Accept-Language: en-US,en;q=0.9' \
+              -o "reports/html/$name.html" -w "$name HTTP %{http_code} bytes %{size_download} final %{url_effective}\n" "$url"
+          }
+          capture homepage "https://watchhentai.net/"
+          capture series-index "https://watchhentai.net/series/"
+          capture episodes-index "https://watchhentai.net/episodes/"
+          capture series-detail "https://watchhentai.net/series/otonari-no-nie-id-01/"
+          capture video-detail "https://watchhentai.net/videos/otonari-no-nie-episode-2-id-01/"
+          cat > reports/capture-summary.txt <<'EOF'
+          WatchHentai page capture
+          Pages: homepage, series index, episodes index, series detail, video detail.
+          Raw HTML is stored in reports/html/.
+          EOF
+      - name: Commit captured HTML
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          git commit -m "Capture WatchHentai page HTML" || exit 0
+          git push origin HEAD:watchhentai

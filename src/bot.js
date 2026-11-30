@@ -119,6 +119,7 @@ async function uploadToTelegram(ctx, file, metadata, thumbnail, caption) {
         await ctx.api.editMessageText(ctx.chat.id, progressMessage.message_id, "✅ Uploaded to Telegram.");
       } else if (event.event === "failure") {
         pending.delete(jobId);
+        resolveUpload();
         await ctx.api.editMessageText(ctx.chat.id, progressMessage.message_id, `❌ Upload failed: ${event.error}`);
       }
     }

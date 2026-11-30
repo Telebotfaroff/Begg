@@ -1,0 +1,89 @@
+name: JustPorn real download test
+
+on:
+  push:
+    branches: [Justp]
+    paths:
+      - ".github/workflows/test-justporn-download.yml"
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "JustPorn video page URL"
+        required: true
+        default: "https://www.justporn.com/video/296874/asia-vargas-gets-spit-roasted-in-a-pov-threesome/"
+
+permissions:
+  contents: read
+
+jobs:
+  real-download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MAX_DOWNLOAD_MB: "512"
+      DOWNLOAD_CONNECTIONS: "8"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: Justp
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install downloader tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aria2 ffmpeg
+      - name: Install Node dependencies
+        run: npm install
+      - name: Resolve and download a real JustPorn video
+        env:
+          VIDEO_URL: ${{ inputs.video_url || 'https://www.justporn.com/video/296874/asia-vargas-gets-spit-roasted-in-a-pov-threesome/' }}
+        run: |
+          mkdir -p test-output
+          node --input-type=module <<'JS'
+          import { justPorn } from "./src/providers/justporn.js";
+          import { downloadVideo } from "./src/services/downloader.js";
+          import { statSync, copyFileSync } from "node:fs";
+          import { execFileSync } from "node:child_process";
+
+          const url = process.env.VIDEO_URL;
+          console.log("[TEST] Video page:", url);
+          const details = await justPorn.getVideo({ url, id: url.match(/video\/(\d+)/)?.[1] || "workflow-test" });
+          console.log("[TEST] Resolved title:", details.title);
+          console.log("[TEST] Expected duration:", details.durationSeconds, "seconds");
+          console.log("[TEST] Quality URLs:", (details.qualities || []).map(x => x.label).join(", "));
+          console.log("[TEST] Direct URL present:", Boolean(details.directUrl));
+          if (!details.directUrl && !details.hlsUrl) throw new Error("Resolver returned no downloadable media URL");
+
+          const result = await downloadVideo(details, "/tmp/begg-download-test", progress => {
+            if (progress.stage) console.log("[DOWNLOAD] Stage:", progress.stage);
+            else if (progress.current) console.log("[DOWNLOAD] Bytes:", progress.current, "/", progress.total || "unknown");
+          });
+          const size = statSync(result.path).size;
+          const probe = JSON.parse(execFileSync("ffprobe", [
+            "-v", "error", "-show_entries", "format=duration,size:stream=codec_type,width,height",
+            "-of", "json", result.path
+          ], { encoding: "utf8" }));
+          const videoStream = (probe.streams || []).find(s => s.codec_type === "video");
+          const duration = Number(probe.format?.duration || 0);
+          if (!videoStream || !duration || size < 100 * 1024) {
+            throw new Error("Downloaded media failed independent FFprobe validation");
+          }
+          copyFileSync(result.path, "test-output/verified-sample.mp4");
+          const report = {
+            url, title: details.title, expectedDurationSeconds: details.durationSeconds,
+            actualDurationSeconds: duration, sizeBytes: size,
+            width: videoStream.width, height: videoStream.height,
+            downloader: result.downloader, result: "PASS"
+          };
+          console.log("[TEST_RESULT]", JSON.stringify(report, null, 2));
+          await import("node:fs/promises").then(fs => fs.writeFile("test-output/report.json", JSON.stringify(report, null, 2)));
+          JS
+      - name: Upload verified test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: justporn-real-download-test
+          path: test-output/
+          if-no-files-found: ignore
+          retention-days: 1

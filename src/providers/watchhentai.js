@@ -195,7 +195,7 @@ export async function getPlayerDetails(input) {
   const image = absolute($("meta[property='og:image']").attr("content") || $("meta[name='twitter:image']").attr("content"));
   const rawSources = [];
   const scripts = $("script").map((_, el) => $(el).html() || "").get().join("\n");
-  const re = /(?:whJwSources|whVjsSources)\s*=\s*(\\[[\s\\S]*?\\]);/g;
+  const re = /(?:whJwSources|whVjsSources)\s*=\s*(\[[\s\S]*?\]);/g;
   let match;
   while ((match = re.exec(scripts))) {
     try {

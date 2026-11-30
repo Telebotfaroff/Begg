@@ -40,6 +40,12 @@ The episode page links to a dedicated `/download/{slug}/` page. The initial HTML
 
 The player endpoints contain an obfuscated MP4 URL. `getPlayerDetails()` extracts and decodes the player source. The decoder is isolated so it can be validated against live player HTML before it is used as a fallback.
 
+## Google Colab download and Telegram upload
+
+Open [WatchHentai_Download_Test.ipynb](colab/WatchHentai_Download_Test.ipynb) in Google Colab. The notebook resolves an episode's Download button, downloads the MP4 to temporary Colab storage, validates it with the MP4 signature and `ffprobe`, and includes an optional Telegram upload cell.
+
+Telegram upload uses Pyrogram over MTProto. At runtime, enter your Telegram API ID, API hash, bot token, and destination chat ID (or channel username). The notebook prompts for credentials rather than storing them in the notebook. The bot must be able to post in the destination chat.
+
 ## Development
 
 ```bash

@@ -19,7 +19,7 @@ const absolute = (url) => {
   try { return new URL(url, BASE_URL).href; } catch { return null; }
 };
 
-const clean = (value) => (value || "").replace(/\\s+/g, " ").trim();
+const clean = (value) => (value || "").replace(/\s+/g, " ").trim();
 
 function imageFrom($, root) {
   const img = $(root).find("img").first();
@@ -37,7 +37,7 @@ function parseCard($, node, kind) {
       ? (link.attr("title") || link.text() || el.find(".data h3").text())
       : (link.attr("title") || [el.find(".serie").text(), el.find(".data h3").text()].filter(Boolean).join(" - "))
   );
-  const id = (el.attr("id") || "").match(/post-(\\d+)/)?.[1] || el.attr("data-post-id") || null;
+  const id = (el.attr("id") || "").match(/post-(\d+)/)?.[1] || el.attr("data-post-id") || null;
   const poster = imageFrom($, el.find(".poster").first().length ? el.find(".poster").first() : el);
   const text = clean(el.find(".data").text());
   return { id, title, url: href, poster, kind, date: clean(el.find(".date, .videotext").text()) || null, rawText: text || null };
@@ -141,7 +141,7 @@ export async function getEpisodeDetails(input) {
   });
   return {
     source:"watchhentai", page:"episode-detail", url, title,
-    postId:$("body").attr("class")?.match(/postid-(\\d+)/)?.[1] || null,
+    postId:$("body").attr("class")?.match(/postid-(\d+)/)?.[1] || null,
     description:clean($("meta[name='description']").attr("content")),
     thumbnail:absolute($("meta[property='og:image']").attr("content")),
     date:clean($(".ep-player-info__date").text()) || null,
@@ -194,8 +194,8 @@ export async function getPlayerDetails(input) {
   const title = clean($("title").text());
   const image = absolute($("meta[property='og:image']").attr("content") || $("meta[name='twitter:image']").attr("content"));
   const rawSources = [];
-  const scripts = $("script").map((_, el) => $(el).html() || "").get().join("\\n");
-  const re = /(?:whJwSources|whVjsSources)\\s*=\\s*(\\[[\\s\\S]*?\\]);/g;
+  const scripts = $("script").map((_, el) => $(el).html() || "").get().join("\n");
+  const re = /(?:whJwSources|whVjsSources)\s*=\s*(\\[[\s\\S]*?\\]);/g;
   let match;
   while ((match = re.exec(scripts))) {
     try {

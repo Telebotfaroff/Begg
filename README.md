@@ -53,4 +53,4 @@ pip install -r requirements-wzgram.txt
 npm start
 ```
 
-The Colab workflow is not required; this branch is designed to run as a persistent Telegram bot service.
+An optional Google Colab helper is available at [`colab/WatchPorn_Telegram_Uploader.ipynb`](colab/WatchPorn_Telegram_Uploader.ipynb) for manual testing and backup uploads. The branch is still designed primarily to run as a persistent Telegram bot service.

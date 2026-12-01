@@ -21,7 +21,7 @@ const destination = process.env.DESTINATION_CHAT_ID || "";
 let busy = false;
 const pending = new Map();
 
-function sendWorker(payload) {
+function sendWorker(payload, onProgress) {
   return new Promise((resolve, reject) => {
     const jobId = randomUUID();
     const timeout = setTimeout(() => {
@@ -29,6 +29,7 @@ function sendWorker(payload) {
       reject(new Error("Telegram upload timed out."));
     }, 6 * 60 * 60 * 1000);
     pending.set(jobId, {
+      onProgress,
       resolve: value => { clearTimeout(timeout); resolve(value); },
       reject: error => { clearTimeout(timeout); reject(error); }
     });
@@ -56,8 +57,9 @@ worker.stdout.on("data", chunk => {
     try {
       const event = JSON.parse(line);
       if (event.event === "ready") console.log("[WZGram] Ready");
+      const item = pending.get(String(event.job_id));
+      if (event.event === "progress" && item?.onProgress) item.onProgress(Number(event.current) || 0, Number(event.total) || 0);
       if (event.event === "success" || event.event === "failure") {
-        const item = pending.get(String(event.job_id));
         if (item) {
           pending.delete(String(event.job_id));
           event.event === "success" ? item.resolve(event) : item.reject(new Error(event.error || "Upload failed"));
@@ -75,6 +77,53 @@ worker.on("exit", code => {
 function authorized(ctx) {
   return allowed.size === 0 || allowed.has(String(ctx.from?.id));
 }
+function formatBytes(value) {
+  if (!Number.isFinite(value) || value < 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = value, index = 0;
+  while (size >= 1024 && index < units.length - 1) { size /= 1024; index++; }
+  return `${size.toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
+}
+function progressBar(percent, width = 12) {
+  const filled = Math.max(0, Math.min(width, Math.round(percent / 100 * width)));
+  return "█".repeat(filled) + "░".repeat(width - filled);
+}
+function progressText(stage, current, total, speed) {
+  const percent = total > 0 ? Math.min(100, current / total * 100) : 0;
+  const amount = total > 0 ? `${formatBytes(current)} / ${formatBytes(total)}` : `${formatBytes(current)} downloaded`;
+  return `${stage} ${progressBar(percent)} ${total > 0 ? percent.toFixed(1) + "%" : ""}\n📦 ${amount}\n⚡ ${formatBytes(speed)}/s`;
+}
+function createProgressReporter(ctx, messageId, title, stage) {
+  let lastEdit = 0, lastBytes = 0, lastTime = Date.now(), lastPercent = -1, queued = null, timer = null;
+  const render = async (current, total, force = false) => {
+    const now = Date.now();
+    const elapsed = Math.max((now - lastTime) / 1000, 0.001);
+    const speed = Math.max(0, current - lastBytes) / elapsed;
+    const percent = total > 0 ? Math.floor(current / total * 100) : -1;
+    lastBytes = current; lastTime = now;
+    if (!force && now - lastEdit < 2500 && percent === lastPercent) return;
+    lastEdit = now; lastPercent = percent;
+    const body = `${stage} · ${title}\n\n${progressText(stage, current, total, speed)}`;
+    await ctx.api.editMessageText(ctx.chat.id, messageId, body).catch(() => {});
+  };
+  return {
+    update(current, total) {
+      queued = [current, total];
+      const now = Date.now();
+      if (now - lastEdit >= 2500) {
+        const args = queued; queued = null;
+        void render(args[0], args[1]);
+      } else if (!timer) {
+        timer = setTimeout(() => {
+          timer = null;
+          if (queued) { const args = queued; queued = null; void render(args[0], args[1]); }
+        }, 2500 - (now - lastEdit));
+      }
+    },
+    finish(current, total) { if (timer) clearTimeout(timer); timer = null; return render(current, total, true); }
+  };
+}
+
 function formatCaption(info) {
   const parts = ["🎬 " + info.title];
   if (info.models.length) parts.push("👤 " + info.models.join(", "));
@@ -94,7 +143,6 @@ async function processVideo(ctx, input) {
   let thumbPath;
   try {
     const info = await getVideoDetails(input);
-    await ctx.api.editMessageText(ctx.chat.id, status.message_id, "⬇️ Downloading: " + info.title);
     const selectedUrl = info.hdUrl || info.videoUrl;
     const response = await fetch(selectedUrl, {
       headers: { ...info.headers, "accept": "*/*" },
@@ -106,7 +154,16 @@ async function processVideo(ctx, input) {
       throw new Error("The player URL did not return a video file (" + type + ").");
     }
     filePath = path.join(storage, randomUUID() + ".mp4");
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(filePath));
+    const downloadTotal = Number(response.headers.get("content-length")) || 0;
+    const downloadProgress = createProgressReporter(ctx, status.message_id, info.title, "⬇️ Downloading");
+    let downloaded = 0;
+    const source = Readable.fromWeb(response.body);
+    source.on("data", chunk => {
+      downloaded += chunk.length;
+      downloadProgress.update(downloaded, downloadTotal);
+    });
+    await pipeline(source, createWriteStream(filePath));
+    await downloadProgress.finish(downloaded, downloadTotal);
     const stat = await import("node:fs/promises").then(fs => fs.stat(filePath));
     if (stat.size < 1024) throw new Error("Downloaded file is unexpectedly small.");
 
@@ -125,12 +182,13 @@ async function processVideo(ctx, input) {
       await execFileAsync("ffmpeg", ["-y","-ss","2","-i",filePath,"-frames:v","1","-vf","scale=320:-2","-q:v","4",thumbPath]);
     } catch { /* Worker can fall back to the page's preview image. */ }
 
-    await ctx.api.editMessageText(ctx.chat.id, status.message_id, "⬆️ Uploading to Telegram: " + info.title);
     const target = destination || String(ctx.chat.id);
+    const uploadProgress = createProgressReporter(ctx, status.message_id, info.title, "⬆️ Uploading");
     await sendWorker({
       chatId: target, path: filePath, caption: formatCaption(info),
       duration, width, height, thumbnail: existsSync(thumbPath) ? thumbPath : info.thumbnail
-    });
+    }, (current, total) => uploadProgress.update(current, total));
+    await uploadProgress.finish(stat.size, stat.size);
     await ctx.api.editMessageText(ctx.chat.id, status.message_id, "✅ Uploaded successfully\n" + info.title);
   } catch (error) {
     console.error("[WatchPorn]", error);

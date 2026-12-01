@@ -21,7 +21,7 @@ The HTML capture workflow saves the homepage, taxonomy pages, a representative v
 The bot is the primary runtime. Send it a WatchPorn video page URL. It will:
 
 1. Parse the video page and extract the current quality-specific MP4 URL.
-2. Download the video to temporary storage.
+2. Download the video to temporary storage using four parallel HTTP Range connections when the server supports them, with a single-stream fallback. The default is 720p; set `VIDEO_QUALITY=1080p` to prefer 1080p.
 3. Use ffprobe to read duration and dimensions.
 4. Generate a JPEG thumbnail with ffmpeg.
 5. Upload through the standalone WZGram MTProto worker with streaming metadata.

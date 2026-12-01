@@ -1,7 +1,56 @@
 # BEGG · WatchPorn
 
-Independent WatchPorn source branch. Telegram bot is the primary runtime; GitHub Actions is used for source inspection and download-flow tests. No dependency on `main`, `Justp`, or `watchhentai`.
+Independent Telegram bot source for [WatchPorn](https://watchporn.to/). This branch has its own implementation and does not import or depend on `main`, `Justp`, or `watchhentai`.
 
-Source: https://watchporn.to/
+## What the GitHub workflow discovered
 
-The capture workflow records the homepage, linked category/performer/studio pages, a representative video page, and download/player evidence. Bot implementation follows after the site's real download structure is confirmed. WZGram will handle MTProto uploads, with ffprobe/ffmpeg metadata and thumbnails.
+- Homepage: `/`
+- New videos: `/latest-updates/`
+- Top rated: `/top-rated/`
+- Most viewed: `/most-popular/`
+- Categories: `/categories/{slug}/`
+- Performers: `/models/{slug}/`
+- Studios: `/sites/{slug}/`
+- Video detail: `/video/{id}/{slug}/`
+- The player config contains fresh `video_url` (720p) and `video_alt_url` (1080p) `get_file` URLs. These are time-limited; the provider extracts them from the current video page.
+
+The HTML capture workflow saves the homepage, taxonomy pages, a representative video page, and a small HTTP Range test report as a GitHub Actions artifact.
+
+## Telegram bot
+
+The bot is the primary runtime. Send it a WatchPorn video page URL. It will:
+
+1. Parse the video page and extract the current quality-specific MP4 URL.
+2. Download the video to temporary storage.
+3. Use ffprobe to read duration and dimensions.
+4. Generate a JPEG thumbnail with ffmpeg.
+5. Upload through the standalone WZGram MTProto worker with streaming metadata.
+6. Remove the temporary video and thumbnail.
+
+Only one job runs at a time to avoid uncontrolled temporary-storage growth.
+
+## Configuration
+
+Copy `.env.example` to `.env` and fill in:
+
+- `BOT_TOKEN`
+- `API_ID` and `API_HASH`
+- `ALLOWED_USER_IDS` (comma-separated; blank allows any Telegram user)
+- `DESTINATION_CHAT_ID` (optional; blank uploads back to the requesting chat)
+
+## Run with Docker
+
+```bash
+docker build -t begg-watchporn .
+docker run --restart unless-stopped --env-file .env -v watchporn-data:/var/tmp/begg-watchporn begg-watchporn
+```
+
+Or run directly with Node.js 22+, Python 3, ffmpeg, and the packages in `requirements-wzgram.txt`:
+
+```bash
+npm install
+pip install -r requirements-wzgram.txt
+npm start
+```
+
+The Colab workflow is not required; this branch is designed to run as a persistent Telegram bot service.

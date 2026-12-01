@@ -8,7 +8,7 @@ def emit(event, **values):
     print(json.dumps({"event":event, **values}, ensure_ascii=False), flush=True)
 
 async def progress(current, total, job_id):
-    emit("progress", job_id=job_id, current=current, total=total)
+    emit("progress", job_id=job_id, current=int(current or 0), total=int(total or 0))
 
 def prepare_thumbnail(source):
     if not source: return None, None

@@ -305,7 +305,7 @@ bot.callbackQuery(/^quality:(720p|1080p)$/, async ctx => {
   qualitySelections.delete(key);
   await ctx.answerCallbackQuery({ text: `Starting ${quality} download…` });
   await ctx.editMessageText(`🔎 Preparing ${quality} download · ${selection.info.title}`).catch(() => {});
-  await processVideo(ctx, selection.url, quality, selection.info, ctx.callbackQuery.message.message_id);
+  await processVideo(ctx, selection.url, quality, null, ctx.callbackQuery.message.message_id);
 });
 bot.callbackQuery("quality:cancel", async ctx => {
   if (!authorized(ctx)) return ctx.answerCallbackQuery({ text: "Not authorized." });

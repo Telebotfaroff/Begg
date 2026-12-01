@@ -25,7 +25,8 @@ The bot is the primary runtime. Send it a WatchPorn video page URL. It will:
 3. Use ffprobe to read duration and dimensions.
 4. Generate a JPEG thumbnail with ffmpeg.
 5. Upload through the standalone WZGram MTProto worker with streaming metadata.
-6. Remove the temporary video and thumbnail.
+6. Show live download and upload progress in the same Telegram status message, including percentage, transferred size, and speed.
+7. Remove the temporary video and thumbnail.
 
 Only one job runs at a time to avoid uncontrolled temporary-storage growth.
 

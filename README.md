@@ -21,7 +21,7 @@ The HTML capture workflow saves the homepage, taxonomy pages, a representative v
 The bot is the primary runtime. Send it a WatchPorn video page URL. It will:
 
 1. Parse the video page and extract the current quality-specific MP4 URL.
-2. Download the video to temporary storage using up to 8 parallel HTTP Range connections by default (configurable with `DOWNLOAD_WORKERS`, capped at 12), retrying failed segments up to 3 times, with a single-stream fallback when byte ranges are unavailable. The default is 720p; set `VIDEO_QUALITY=1080p` to prefer 1080p.
+2. Download the video to temporary storage using up to 8 parallel HTTP Range connections by default (configurable with `DOWNLOAD_WORKERS`, capped at 12), retrying failed segments up to 3 times, with a single-stream fallback when byte ranges are unavailable. The bot prompts you to choose 720p or 1080p (when available) using Telegram inline buttons.
 3. Use ffprobe to read duration and dimensions.
 4. Generate a JPEG thumbnail with ffmpeg.
 5. Upload through the standalone WZGram MTProto worker with streaming metadata.
@@ -39,7 +39,6 @@ Copy `.env.example` to `.env` and fill in:
 - `ALLOWED_USER_IDS` (comma-separated; blank allows any Telegram user)
 - `DESTINATION_CHAT_ID` (optional; blank uploads back to the requesting chat)
 - `DOWNLOAD_WORKERS` (optional; defaults to 8, maximum 12; lower it if the source throttles parallel requests)
-- `VIDEO_QUALITY` (optional; defaults to 720p, or set to `1080p`)
 
 ## Run with Docker
 
@@ -56,4 +55,4 @@ pip install -r requirements-wzgram.txt
 npm start
 ```
 
-An optional Google Colab launcher is available at [`colab/WatchPorn_Telegram_Uploader.ipynb`](colab/WatchPorn_Telegram_Uploader.ipynb). It only clones this branch, installs dependencies, asks for Telegram credentials, and starts `src/bot.js`. All search, browsing, selection, download, and upload controls belong in the Telegram bot; the notebook has no manual video URL or upload steps. Colab must remain connected while the bot is running.
+An optional Google Colab launcher is available at [`colab/WatchPorn_Telegram_Uploader.ipynb`](colab/WatchPorn_Telegram_Uploader.ipynb). It only clones this branch, installs dependencies, reads Telegram credentials from Colab Secrets (or securely prompts for missing required values), sets `DOWNLOAD_WORKERS=8`, and starts `src/bot.js`. All search, browsing, selection, download, and upload controls belong in the Telegram bot; the notebook has no manual video URL or upload steps. Colab must remain connected while the bot is running.

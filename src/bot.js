@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { Bot } from "grammy";
+import { Bot, InlineKeyboard } from "grammy";
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
@@ -20,6 +20,7 @@ const allowed = new Set((process.env.ALLOWED_USER_IDS || "").split(",").map(x =>
 const destination = process.env.DESTINATION_CHAT_ID || "";
 let busy = false;
 const pending = new Map();
+const qualitySelections = new Map();
 
 function sendWorker(payload, onProgress) {
   return new Promise((resolve, reject) => {
@@ -230,20 +231,20 @@ function formatCaption(info) {
   return parts.join("\n").slice(0, 1024);
 }
 
-async function processVideo(ctx, input) {
+async function processVideo(ctx, input, quality, info, messageId) {
   if (busy) return ctx.reply("⏳ Another download/upload is already running. Try again shortly.");
   busy = true;
-  const status = await ctx.reply("🔎 Inspecting WatchPorn video page…");
+  const status = messageId ? { message_id: messageId } : await ctx.reply("🔎 Preparing download…");
   let filePath;
   let thumbPath;
   try {
-    const info = await getVideoDetails(input);
-    const selectedUrl = process.env.VIDEO_QUALITY === "1080p" ? (info.hdUrl || info.videoUrl) : info.videoUrl;
+    info ||= await getVideoDetails(input);
+    const selectedUrl = quality === "1080p" ? (info.hdUrl || info.videoUrl) : info.videoUrl;
     filePath = path.join(storage, randomUUID() + ".mp4");
     const downloadProgress = createProgressReporter(ctx, status.message_id, info.title, "⬇️ Downloading");
     const downloadResult = await downloadVideo(selectedUrl, info.headers, filePath, (current, total) => downloadProgress.update(current, total));
     await downloadProgress.finish(downloadResult.downloaded, downloadResult.total);
-    console.log(`[Download] ${downloadResult.ranged ? `${downloadResult.workers}-range` : "single-stream"} transfer: ${downloadResult.downloaded} bytes`);
+    console.log(`[Download] ${quality} · ${downloadResult.ranged ? `${downloadResult.workers}-range` : "single-stream"} transfer: ${downloadResult.downloaded} bytes`);
     const stat = await import("node:fs/promises").then(fs => fs.stat(filePath));
     if (stat.size < 1024) throw new Error("Downloaded file is unexpectedly small.");
 
@@ -282,21 +283,58 @@ async function processVideo(ctx, input) {
 
 bot.command("start", async ctx => {
   if (!authorized(ctx)) return;
-  await ctx.reply("👋 BEGG · WatchPorn bot\n\nSend a WatchPorn video page URL and I'll fetch the MP4, generate its thumbnail and metadata, then upload it with WZGram.\n\nCommands: /start /help");
+  await ctx.reply("👋 BEGG · WatchPorn bot\\n\\nSend a WatchPorn video page URL. I'll show available qualities, then download, generate metadata and upload with WZGram.\\n\\nCommands: /start /help");
 });
 bot.command("help", async ctx => {
   if (!authorized(ctx)) return;
-  await ctx.reply("Send a video page URL such as https://watchporn.to/video/ID/slug/.");
+  await ctx.reply("Send a video page URL such as https://watchporn.to/video/ID/slug/. Choose 720p or 1080p from the quality buttons.");
+});
+bot.callbackQuery(/^quality:(720p|1080p)$/, async ctx => {
+  if (!authorized(ctx)) return ctx.answerCallbackQuery({ text: "Not authorized." });
+  const key = `${ctx.chat.id}:${ctx.from.id}`;
+  const selection = qualitySelections.get(key);
+  if (!selection || Date.now() - selection.createdAt > 10 * 60 * 1000) {
+    qualitySelections.delete(key);
+    await ctx.answerCallbackQuery({ text: "This selection expired. Send the video URL again." });
+    return ctx.editMessageText("⌛ Selection expired. Send the video URL again.").catch(() => {});
+  }
+  const quality = ctx.match[1];
+  if (quality === "1080p" && !selection.info.hdUrl) {
+    return ctx.answerCallbackQuery({ text: "1080p is not available for this video." });
+  }
+  qualitySelections.delete(key);
+  await ctx.answerCallbackQuery({ text: `Starting ${quality} download…` });
+  await ctx.editMessageText(`🔎 Preparing ${quality} download · ${selection.info.title}`).catch(() => {});
+  await processVideo(ctx, selection.url, quality, selection.info, ctx.callbackQuery.message.message_id);
+});
+bot.callbackQuery("quality:cancel", async ctx => {
+  if (!authorized(ctx)) return ctx.answerCallbackQuery({ text: "Not authorized." });
+  qualitySelections.delete(`${ctx.chat.id}:${ctx.from.id}`);
+  await ctx.answerCallbackQuery({ text: "Cancelled." });
+  await ctx.editMessageText("❎ Download cancelled.").catch(() => {});
 });
 bot.on("message:text", async ctx => {
   if (!authorized(ctx)) return;
-  const match = ctx.message.text.match(/https?:\/\/[^\s]+/i);
+  const match = ctx.message.text.match(/https?:\\/\\/[^\\s]+/i);
   if (!match) return ctx.reply("Send a WatchPorn video page URL.");
+  if (busy) return ctx.reply("⏳ Another download/upload is already running. Try again shortly.");
   let url;
   try { url = normalizeUrl(match[0]); }
   catch (error) { return ctx.reply(error.message); }
-  if (!new URL(url).pathname.match(/^\/video\/\d+\//)) return ctx.reply("Please send a /video/{id}/{slug}/ page URL.");
-  await processVideo(ctx, url);
+  if (!new URL(url).pathname.match(/^\\/video\\/\\d+\\//)) return ctx.reply("Please send a /video/{id}/{slug}/ page URL.");
+  try {
+    const info = await getVideoDetails(url);
+    const key = `${ctx.chat.id}:${ctx.from.id}`;
+    qualitySelections.set(key, { url, info, createdAt: Date.now() });
+    const keyboard = new InlineKeyboard().text("🎞 720p", "quality:720p");
+    if (info.hdUrl) keyboard.text("🔥 1080p", "quality:1080p");
+    keyboard.row().text("✖️ Cancel", "quality:cancel");
+    const available = info.hdUrl ? "720p and 1080p" : "720p";
+    await ctx.reply(`🎬 ${info.title}\\n\\nChoose download quality:\\nAvailable: ${available}`, { reply_markup: keyboard });
+  } catch (error) {
+    console.error("[WatchPorn]", error);
+    await ctx.reply("❌ " + String(error.message || error).slice(0, 900));
+  }
 });
 
 bot.catch(error => console.error("[Telegram]", error));

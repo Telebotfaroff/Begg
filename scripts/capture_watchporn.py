@@ -66,7 +66,7 @@ async def main():
             # KVS-style player configuration exposes expiring, quality-specific get_file URLs.
             candidates=[]
             for key in ("video_url","video_alt_url"):
-                m=re.search(r"\\b"+key+r"\\s*:\\s*['\"]([^'\"]+)",html)
+                m=re.search(r"\b"+key+r"\s*:\s*['\"]([^'\"]+)",html)
                 if m: candidates.append({"quality":"720p" if key=="video_url" else "1080p","url":m.group(1)})
             evidence["download_candidates"]=candidates
             REPORT["video_evidence"]=evidence

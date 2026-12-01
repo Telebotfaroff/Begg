@@ -130,7 +130,7 @@ async function downloadVideo(url, requestHeaders, filePath, onProgress) {
   const headers = { ...requestHeaders, accept: "*/*" };
   const probe = await fetch(url, { headers: { ...headers, range: "bytes=0-0" }, signal: timeout });
   const rangeHeader = probe.headers.get("content-range") || "";
-  const match = rangeHeader.match(/^bytes\\s+0-0\\/(\\d+)$/i);
+  const match = rangeHeader.match(/^bytes\s+0-0\/(\d+)$/i);
   const total = match ? Number(match[1]) : 0;
   const supportsRanges = probe.status === 206 && total > 0;
   const probeType = probe.headers.get("content-type") || "";

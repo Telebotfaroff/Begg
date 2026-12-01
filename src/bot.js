@@ -91,6 +91,7 @@ async function processVideo(ctx, input) {
   busy = true;
   const status = await ctx.reply("🔎 Inspecting WatchPorn video page…");
   let filePath;
+  let thumbPath;
   try {
     const info = await getVideoDetails(input);
     await ctx.api.editMessageText(ctx.chat.id, status.message_id, "⬇️ Downloading: " + info.title);
@@ -119,7 +120,7 @@ async function processVideo(ctx, input) {
       height = Number(stream?.height || 0);
     } catch (error) { console.warn("[ffprobe]", error.message); }
 
-    const thumbPath = path.join(storage, randomUUID() + ".jpg");
+    thumbPath = path.join(storage, randomUUID() + ".jpg");
     try {
       await execFileAsync("ffmpeg", ["-y","-ss","2","-i",filePath,"-frames:v","1","-vf","scale=320:-2","-q:v","4",thumbPath]);
     } catch { /* Worker can fall back to the page's preview image. */ }
@@ -131,12 +132,12 @@ async function processVideo(ctx, input) {
       duration, width, height, thumbnail: existsSync(thumbPath) ? thumbPath : info.thumbnail
     });
     await ctx.api.editMessageText(ctx.chat.id, status.message_id, "✅ Uploaded successfully\n" + info.title);
-    if (existsSync(thumbPath)) unlinkSync(thumbPath);
   } catch (error) {
     console.error("[WatchPorn]", error);
     await ctx.api.editMessageText(ctx.chat.id, status.message_id, "❌ " + String(error.message || error).slice(0, 900)).catch(() => {});
   } finally {
     if (filePath && existsSync(filePath)) unlinkSync(filePath);
+    if (thumbPath && existsSync(thumbPath)) unlinkSync(thumbPath);
     busy = false;
   }
 }

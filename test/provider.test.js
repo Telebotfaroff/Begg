@@ -8,7 +8,7 @@ test("normalizes WatchPorn video URLs and rejects other hosts", () => {
 });
 
 test("extracts metadata and fresh quality URLs from the video player config", () => {
-  const html = '<html><head><meta property="og:title" content="Demo scene"><meta property="og:description" content="A demo description"><meta property="og:image" content="https://watchporn.to/preview.jpg"></head><body><h1 class="wp-vi__title">Demo scene</h1><div class="wp-vmeta"><span>1.2K views</span><span>17:09</span></div><div class="wp-castrow"><a href="/models/demo-star/">Demo Star</a></div><div class="wp-chips"><a href="/categories/milf/">MILF</a></div><a class="wp-studio" href="/sites/demo-studio/">Demo Studio</a><script>var flashvars = { video_url: \'https://watchporn.to/get_file/720.mp4/?token=abc\', video_alt_url: \'https://watchporn.to/get_file/1080.mp4/?token=def\' };</script></body></html>';
+  const html = "<html><head><meta property='og:title' content='Demo scene'><meta property='og:description' content='A demo description'><meta property='og:image' content='https://watchporn.to/preview.jpg'></head><body><h1 class='wp-vi__title'>Demo scene</h1><div class='wp-vmeta'><span>1.2K views</span><span>17:09</span></div><div class='wp-castrow'><a href='/models/demo-star/'>Demo Star</a></div><div class='wp-chips'><a href='/categories/milf/'>MILF</a></div><a class='wp-studio' href='/sites/demo-studio/'>Demo Studio</a><script>var flashvars = { video_url: 'https://watchporn.to/get_file/720.mp4/?token=abc', video_alt_url: 'https://watchporn.to/get_file/1080.mp4/?token=def' };</script></body></html>";
   const result = parseVideoPage(html, "https://watchporn.to/video/123/demo/");
   assert.equal(result.title, "Demo scene");
   assert.equal(result.duration, 1029);
@@ -16,6 +16,6 @@ test("extracts metadata and fresh quality URLs from the video player config", ()
   assert.deepEqual(result.models, ["Demo Star"]);
   assert.deepEqual(result.categories, ["MILF"]);
   assert.match(result.studio, /Demo Studio/);
-  assert.match(result.videoUrl, /720\\.mp4/);
-  assert.match(result.hdUrl, /1080\\.mp4/);
+  assert.match(result.videoUrl, /720\.mp4/);
+  assert.match(result.hdUrl, /1080\.mp4/);
 });

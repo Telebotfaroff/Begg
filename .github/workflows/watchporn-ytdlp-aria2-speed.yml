@@ -76,7 +76,7 @@ jobs:
           console.log("Fresh MP4 URL extracted (hidden).");
           NODE
 
-      - name: Download with yt-dlp + aria2c (8 connections)
+      - name: Download with yt-dlp + aria2c (16 connections)
         run: |
           set -euo pipefail
           TEST_URL=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').videoUrl)")
@@ -91,7 +91,7 @@ jobs:
             --no-part \
             --force-overwrites \
             --downloader aria2c \
-            --downloader-args "aria2c:-x 8 -s 8 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
+            --downloader-args "aria2c:-x 16 -s 16 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
             -o '/tmp/watchporn-speed-test.%(ext)s' \
             --load-info-json /tmp/watchporn-ytdlp-info.json >/tmp/watchporn-ytdlp.log 2>&1
           STATUS=$?

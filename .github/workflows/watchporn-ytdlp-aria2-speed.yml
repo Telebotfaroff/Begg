@@ -1,0 +1,74 @@
+name: WatchPorn yt-dlp + aria2c Speed Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speed-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Install yt-dlp and aria2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aria2
+          python -m pip install --upgrade yt-dlp
+          yt-dlp --version
+          aria2c --version | head -n 1
+
+      - name: Download test video with 8 aria2 connections
+        env:
+          TEST_URL: ${{ secrets.WATCHPORN_TEST_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TEST_URL:-}" ]; then
+            echo "::error::Add the current direct MP4 URL as the WATCHPORN_TEST_URL repository secret, then rerun this workflow."
+            exit 1
+          fi
+
+          # Mask the complete signed URL; never print it or pass it as a workflow input.
+          echo "::add-mask::${TEST_URL}"
+          rm -f /tmp/watchporn-speed-test.mp4
+
+          START=$(date +%s)
+          set +e
+          OUTPUT=$(yt-dlp \
+            --no-warnings \
+            --no-progress \
+            --no-part \
+            --force-overwrites \
+            --downloader aria2c \
+            --downloader-args "aria2c:-x 8 -s 8 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
+            -o /tmp/watchporn-speed-test.mp4 \
+            "$TEST_URL" 2>&1)
+          STATUS=$?
+          set -e
+          END=$(date +%s)
+          ELAPSED=$((END - START))
+
+          # Only emit aggregate metrics; do not dump downloader output containing signed URLs.
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error::yt-dlp/aria2c download failed (exit $STATUS). Full downloader output was intentionally suppressed to protect the signed URL."
+            exit "$STATUS"
+          fi
+
+          SIZE=$(stat -c %s /tmp/watchporn-speed-test.mp4)
+          python - "$SIZE" "$ELAPSED" <<'PY'
+          import sys
+          size = int(sys.argv[1])
+          elapsed = max(int(sys.argv[2]), 1)
+          mib = size / 1024 / 1024
+          speed = size / elapsed / 1024 / 1024
+          print(f"Downloaded: {mib:.2f} MiB")
+          print(f"Elapsed: {elapsed} seconds")
+          print(f"Average speed: {speed:.2f} MiB/s ({speed * 8:.2f} Mbit/s)")
+          PY
+
+          file /tmp/watchporn-speed-test.mp4
+          if ! ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 /tmp/watchporn-speed-test.mp4; then
+            echo "::error::Downloaded file failed ffprobe validation."
+            exit 1
+          fi

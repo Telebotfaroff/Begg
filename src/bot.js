@@ -283,7 +283,7 @@ async function processVideo(ctx, input, quality, info, messageId) {
 
 bot.command("start", async ctx => {
   if (!authorized(ctx)) return;
-  await ctx.reply("👋 BEGG · WatchPorn bot\\n\\nSend a WatchPorn video page URL. I'll show available qualities, then download, generate metadata and upload with WZGram.\\n\\nCommands: /start /help");
+  await ctx.reply("👋 BEGG · WatchPorn bot\n\nSend a WatchPorn video page URL. I'll show available qualities, then download, generate metadata and upload with WZGram.\n\nCommands: /start /help");
 });
 bot.command("help", async ctx => {
   if (!authorized(ctx)) return;
@@ -315,13 +315,13 @@ bot.callbackQuery("quality:cancel", async ctx => {
 });
 bot.on("message:text", async ctx => {
   if (!authorized(ctx)) return;
-  const match = ctx.message.text.match(/https?:\\/\\/[^\\s]+/i);
+  const match = ctx.message.text.match(/https?:\/\/[^\s]+/i);
   if (!match) return ctx.reply("Send a WatchPorn video page URL.");
   if (busy) return ctx.reply("⏳ Another download/upload is already running. Try again shortly.");
   let url;
   try { url = normalizeUrl(match[0]); }
   catch (error) { return ctx.reply(error.message); }
-  if (!new URL(url).pathname.match(/^\\/video\\/\\d+\\//)) return ctx.reply("Please send a /video/{id}/{slug}/ page URL.");
+  if (!new URL(url).pathname.match(/^\/video\/\d+\//)) return ctx.reply("Please send a /video/{id}/{slug}/ page URL.");
   try {
     const info = await getVideoDetails(url);
     const key = `${ctx.chat.id}:${ctx.from.id}`;
@@ -330,7 +330,7 @@ bot.on("message:text", async ctx => {
     if (info.hdUrl) keyboard.text("🔥 1080p", "quality:1080p");
     keyboard.row().text("✖️ Cancel", "quality:cancel");
     const available = info.hdUrl ? "720p and 1080p" : "720p";
-    await ctx.reply(`🎬 ${info.title}\\n\\nChoose download quality:\\nAvailable: ${available}`, { reply_markup: keyboard });
+    await ctx.reply(`🎬 ${info.title}\n\nChoose download quality:\nAvailable: ${available}`, { reply_markup: keyboard });
   } catch (error) {
     console.error("[WatchPorn]", error);
     await ctx.reply("❌ " + String(error.message || error).slice(0, 900));

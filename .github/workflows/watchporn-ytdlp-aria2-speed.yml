@@ -26,7 +26,10 @@ jobs:
           npm install
           sudo apt-get update
           sudo apt-get install -y aria2 ffmpeg
-          python -m pip install --upgrade yt-dlp
+          sudo curl -fL --retry 3 --retry-delay 2 \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+            -o /usr/local/bin/yt-dlp
+          sudo chmod a+rx /usr/local/bin/yt-dlp
           yt-dlp --version
           aria2c --version | head -n 1
 

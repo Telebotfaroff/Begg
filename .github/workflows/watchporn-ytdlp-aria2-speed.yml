@@ -14,7 +14,7 @@ jobs:
       - name: Install yt-dlp and aria2
         run: |
           sudo apt-get update
-          sudo apt-get install -y aria2
+          sudo apt-get install -y aria2 ffmpeg
           python -m pip install --upgrade yt-dlp
           yt-dlp --version
           aria2c --version | head -n 1
@@ -35,7 +35,7 @@ jobs:
 
           START=$(date +%s)
           set +e
-          OUTPUT=$(yt-dlp \
+          yt-dlp \
             --no-warnings \
             --no-progress \
             --no-part \
@@ -43,15 +43,15 @@ jobs:
             --downloader aria2c \
             --downloader-args "aria2c:-x 8 -s 8 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
             -o /tmp/watchporn-speed-test.mp4 \
-            "$TEST_URL" 2>&1)
+            "$TEST_URL" >/tmp/watchporn-ytdlp.log 2>&1
           STATUS=$?
           set -e
           END=$(date +%s)
           ELAPSED=$((END - START))
 
-          # Only emit aggregate metrics; do not dump downloader output containing signed URLs.
+          # Never print downloader output: it may contain the signed URL.
           if [ "$STATUS" -ne 0 ]; then
-            echo "::error::yt-dlp/aria2c download failed (exit $STATUS). Full downloader output was intentionally suppressed to protect the signed URL."
+            echo "::error::yt-dlp/aria2c download failed (exit $STATUS). Downloader output was suppressed to protect the signed URL."
             exit "$STATUS"
           fi
 
@@ -68,7 +68,4 @@ jobs:
           PY
 
           file /tmp/watchporn-speed-test.mp4
-          if ! ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 /tmp/watchporn-speed-test.mp4; then
-            echo "::error::Downloaded file failed ffprobe validation."
-            exit 1
-          fi
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 /tmp/watchporn-speed-test.mp4

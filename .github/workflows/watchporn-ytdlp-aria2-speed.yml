@@ -1,6 +1,8 @@
 name: WatchPorn yt-dlp + aria2c Speed Test
 
 on:
+  push:
+    branches: [watchporn]
   workflow_dispatch:
 
 permissions:

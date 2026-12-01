@@ -11,26 +11,55 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Install yt-dlp and aria2
+      - uses: actions/checkout@v4
+        with:
+          ref: watchporn
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install project and download tools
         run: |
+          npm install
           sudo apt-get update
           sudo apt-get install -y aria2 ffmpeg
           python -m pip install --upgrade yt-dlp
           yt-dlp --version
           aria2c --version | head -n 1
 
-      - name: Download test video with 8 aria2 connections
-        env:
-          TEST_URL: ${{ secrets.WATCHPORN_TEST_URL }}
+      - name: Resolve fresh MP4 URL from video page
+        id: resolve
         run: |
           set -euo pipefail
-          if [ -z "${TEST_URL:-}" ]; then
-            echo "::error::Add the current direct MP4 URL as the WATCHPORN_TEST_URL repository secret, then rerun this workflow."
-            exit 1
-          fi
+          node --input-type=module <<'NODE'
+          import { getVideoDetails } from "./src/providers/watchporn.js";
+          import { writeFile } from "node:fs/promises";
 
-          # Mask the complete signed URL; never print it or pass it as a workflow input.
-          echo "::add-mask::${TEST_URL}"
+          const page = "https://watchporn.to/video/152756/cumatozz-my-stepsister-s-weirdest-sex-fantasy-became-real/";
+          const info = await getVideoDetails(page);
+          const result = {
+            title: info.title,
+            duration: info.durationText,
+            has1080p: Boolean(info.hdUrl),
+            videoUrl: info.videoUrl,
+            referer: info.url
+          };
+          await writeFile("/tmp/watchporn-resolved.json", JSON.stringify(result));
+          console.log("Resolved page:", page);
+          console.log("Title:", info.title || "Unknown");
+          console.log("Duration:", info.durationText || "Unknown");
+          console.log("1080p available:", Boolean(info.hdUrl));
+          console.log("Fresh MP4 URL extracted (hidden).");
+          NODE
+
+      - name: Download with yt-dlp + aria2c (8 connections)
+        run: |
+          set -euo pipefail
+          TEST_URL=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').videoUrl)")
+          REFERER=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').referer)")
+          TITLE=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').title || 'WatchPorn test')")
+          echo "::add-mask::$TEST_URL"
           rm -f /tmp/watchporn-speed-test.mp4
 
           START=$(date +%s)
@@ -40,6 +69,7 @@ jobs:
             --no-progress \
             --no-part \
             --force-overwrites \
+            --add-headers "Referer:$REFERER" \
             --downloader aria2c \
             --downloader-args "aria2c:-x 8 -s 8 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
             -o /tmp/watchporn-speed-test.mp4 \
@@ -49,9 +79,10 @@ jobs:
           END=$(date +%s)
           ELAPSED=$((END - START))
 
-          # Never print downloader output: it may contain the signed URL.
           if [ "$STATUS" -ne 0 ]; then
             echo "::error::yt-dlp/aria2c download failed (exit $STATUS). Downloader output was suppressed to protect the signed URL."
+            # Print only sanitized error lines, removing any URL-like tokens.
+            sed -E 's#https?://[^ ]+#<redacted-url>#g' /tmp/watchporn-ytdlp.log | tail -n 12
             exit "$STATUS"
           fi
 

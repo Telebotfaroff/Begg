@@ -124,6 +124,87 @@ function createProgressReporter(ctx, messageId, title, stage) {
   };
 }
 
+
+async function downloadVideo(url, requestHeaders, filePath, onProgress) {
+  const timeout = AbortSignal.timeout(30 * 60 * 1000);
+  const headers = { ...requestHeaders, accept: "*/*" };
+  const probe = await fetch(url, { headers: { ...headers, range: "bytes=0-0" }, signal: timeout });
+  const rangeHeader = probe.headers.get("content-range") || "";
+  const match = rangeHeader.match(/^bytes\\s+0-0\\/(\\d+)$/i);
+  const total = match ? Number(match[1]) : 0;
+  const supportsRanges = probe.status === 206 && total > 0;
+  const probeType = probe.headers.get("content-type") || "";
+  if (probeType && !probeType.includes("video") && !probeType.includes("octet-stream")) {
+    await probe.body?.cancel();
+    throw new Error("The player URL did not return a video file (" + probeType + ").");
+  }
+  await probe.body?.cancel();
+
+  const { open } = await import("node:fs/promises");
+  const file = await open(filePath, "w");
+  let downloaded = 0;
+  try {
+    if (supportsRanges) {
+      const workers = Math.min(4, total);
+      const chunkSize = Math.ceil(total / workers);
+      await Promise.all(Array.from({ length: workers }, async (_, index) => {
+        const start = index * chunkSize;
+        const end = Math.min(total - 1, start + chunkSize - 1);
+        if (start > end) return;
+        const response = await fetch(url, {
+          headers: { ...headers, range: `bytes=${start}-${end}` },
+          signal: timeout
+        });
+        if (response.status !== 206 || !response.body) {
+          await response.body?.cancel();
+          throw new Error("Range download failed (HTTP " + response.status + ").");
+        }
+        const actualRange = response.headers.get("content-range") || "";
+        if (!actualRange.toLowerCase().startsWith(`bytes ${start}-${end}/`)) {
+          await response.body.cancel();
+          throw new Error("The server returned an unexpected byte range.");
+        }
+        let position = start;
+        for await (const chunk of Readable.fromWeb(response.body)) {
+          let offset = 0;
+          while (offset < chunk.length) {
+            const result = await file.write(chunk, offset, chunk.length - offset, position + offset);
+            if (!result.bytesWritten) throw new Error("Could not write downloaded chunk.");
+            offset += result.bytesWritten;
+          }
+          position += chunk.length;
+          downloaded += chunk.length;
+          onProgress(downloaded, total);
+        }
+        if (position !== end + 1) throw new Error("A download segment was incomplete.");
+      }));
+      if (downloaded !== total) throw new Error("Download size mismatch: expected " + total + " bytes, received " + downloaded + ".");
+      return { total, downloaded, ranged: true };
+    }
+
+    const response = await fetch(url, { headers, signal: timeout });
+    if (!response.ok || !response.body) throw new Error("Video download failed: HTTP " + response.status);
+    const type = response.headers.get("content-type") || "";
+    if (!type.includes("video") && !type.includes("octet-stream")) {
+      await response.body.cancel();
+      throw new Error("The player URL did not return a video file (" + type + ").");
+    }
+    for await (const chunk of Readable.fromWeb(response.body)) {
+      let offset = 0;
+      while (offset < chunk.length) {
+        const result = await file.write(chunk, offset, chunk.length - offset, downloaded + offset);
+        if (!result.bytesWritten) throw new Error("Could not write downloaded file.");
+        offset += result.bytesWritten;
+      }
+      downloaded += chunk.length;
+      onProgress(downloaded, Number(response.headers.get("content-length")) || 0);
+    }
+    return { total: downloaded, downloaded, ranged: false };
+  } finally {
+    await file.close();
+  }
+}
+
 function formatCaption(info) {
   const parts = ["🎬 " + info.title];
   if (info.models.length) parts.push("👤 " + info.models.join(", "));
@@ -143,27 +224,12 @@ async function processVideo(ctx, input) {
   let thumbPath;
   try {
     const info = await getVideoDetails(input);
-    const selectedUrl = info.hdUrl || info.videoUrl;
-    const response = await fetch(selectedUrl, {
-      headers: { ...info.headers, "accept": "*/*" },
-      signal: AbortSignal.timeout(30 * 60 * 1000)
-    });
-    if (!response.ok || !response.body) throw new Error("Video download failed: HTTP " + response.status);
-    const type = response.headers.get("content-type") || "";
-    if (!type.includes("video") && !type.includes("octet-stream")) {
-      throw new Error("The player URL did not return a video file (" + type + ").");
-    }
+    const selectedUrl = process.env.VIDEO_QUALITY === "1080p" ? (info.hdUrl || info.videoUrl) : info.videoUrl;
     filePath = path.join(storage, randomUUID() + ".mp4");
-    const downloadTotal = Number(response.headers.get("content-length")) || 0;
     const downloadProgress = createProgressReporter(ctx, status.message_id, info.title, "⬇️ Downloading");
-    let downloaded = 0;
-    const source = Readable.fromWeb(response.body);
-    source.on("data", chunk => {
-      downloaded += chunk.length;
-      downloadProgress.update(downloaded, downloadTotal);
-    });
-    await pipeline(source, createWriteStream(filePath));
-    await downloadProgress.finish(downloaded, downloadTotal);
+    const downloadResult = await downloadVideo(selectedUrl, info.headers, filePath, (current, total) => downloadProgress.update(current, total));
+    await downloadProgress.finish(downloadResult.downloaded, downloadResult.total);
+    console.log(`[Download] ${downloadResult.ranged ? "4-range" : "single-stream"} transfer: ${downloadResult.downloaded} bytes`);
     const stat = await import("node:fs/promises").then(fs => fs.stat(filePath));
     if (stat.size < 1024) throw new Error("Downloaded file is unexpectedly small.");
 

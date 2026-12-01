@@ -53,4 +53,4 @@ pip install -r requirements-wzgram.txt
 npm start
 ```
 
-An optional Google Colab helper is available at [`colab/WatchPorn_Telegram_Uploader.ipynb`](colab/WatchPorn_Telegram_Uploader.ipynb) for manual testing and backup uploads. The branch is still designed primarily to run as a persistent Telegram bot service.
+An optional Google Colab launcher is available at [`colab/WatchPorn_Telegram_Uploader.ipynb`](colab/WatchPorn_Telegram_Uploader.ipynb). It only clones this branch, installs dependencies, asks for Telegram credentials, and starts `src/bot.js`. All search, browsing, selection, download, and upload controls belong in the Telegram bot; the notebook has no manual video URL or upload steps. Colab must remain connected while the bot is running.

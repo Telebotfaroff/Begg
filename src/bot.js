@@ -145,41 +145,55 @@ async function downloadVideo(url, requestHeaders, filePath, onProgress) {
   let downloaded = 0;
   try {
     if (supportsRanges) {
-      const workers = Math.min(4, total);
+      const configuredWorkers = Number.parseInt(process.env.DOWNLOAD_WORKERS || "8", 10);
+      const workers = Math.max(1, Math.min(Number.isFinite(configuredWorkers) ? configuredWorkers : 8, 12, total));
       const chunkSize = Math.ceil(total / workers);
+      const segmentBytes = Array(workers).fill(0);
       await Promise.all(Array.from({ length: workers }, async (_, index) => {
         const start = index * chunkSize;
         const end = Math.min(total - 1, start + chunkSize - 1);
         if (start > end) return;
-        const response = await fetch(url, {
-          headers: { ...headers, range: `bytes=${start}-${end}` },
-          signal: timeout
-        });
-        if (response.status !== 206 || !response.body) {
-          await response.body?.cancel();
-          throw new Error("Range download failed (HTTP " + response.status + ").");
-        }
-        const actualRange = response.headers.get("content-range") || "";
-        if (!actualRange.toLowerCase().startsWith(`bytes ${start}-${end}/`)) {
-          await response.body.cancel();
-          throw new Error("The server returned an unexpected byte range.");
-        }
-        let position = start;
-        for await (const chunk of Readable.fromWeb(response.body)) {
-          let offset = 0;
-          while (offset < chunk.length) {
-            const result = await file.write(chunk, offset, chunk.length - offset, position + offset);
-            if (!result.bytesWritten) throw new Error("Could not write downloaded chunk.");
-            offset += result.bytesWritten;
+        let lastError;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          segmentBytes[index] = 0;
+          try {
+            const response = await fetch(url, {
+              headers: { ...headers, range: `bytes=${start}-${end}` },
+              signal: timeout
+            });
+            if (response.status !== 206 || !response.body) {
+              await response.body?.cancel();
+              throw new Error("Range download failed (HTTP " + response.status + ").");
+            }
+            const actualRange = response.headers.get("content-range") || "";
+            if (!actualRange.toLowerCase().startsWith(`bytes ${start}-${end}/`)) {
+              await response.body.cancel();
+              throw new Error("The server returned an unexpected byte range.");
+            }
+            let position = start;
+            for await (const chunk of Readable.fromWeb(response.body)) {
+              let offset = 0;
+              while (offset < chunk.length) {
+                const result = await file.write(chunk, offset, chunk.length - offset, position + offset);
+                if (!result.bytesWritten) throw new Error("Could not write downloaded chunk.");
+                offset += result.bytesWritten;
+              }
+              position += chunk.length;
+              segmentBytes[index] = position - start;
+              downloaded = segmentBytes.reduce((sum, value) => sum + value, 0);
+              onProgress(downloaded, total);
+            }
+            if (position !== end + 1) throw new Error("A download segment was incomplete.");
+            return;
+          } catch (error) {
+            lastError = error;
+            if (attempt < 3) await new Promise(resolve => setTimeout(resolve, attempt * 700));
           }
-          position += chunk.length;
-          downloaded += chunk.length;
-          onProgress(downloaded, total);
         }
-        if (position !== end + 1) throw new Error("A download segment was incomplete.");
+        throw new Error(`Range segment ${index + 1} failed after 3 attempts: ${lastError?.message || "unknown error"}`);
       }));
       if (downloaded !== total) throw new Error("Download size mismatch: expected " + total + " bytes, received " + downloaded + ".");
-      return { total, downloaded, ranged: true };
+      return { total, downloaded, ranged: true, workers };
     }
 
     const response = await fetch(url, { headers, signal: timeout });
@@ -229,7 +243,7 @@ async function processVideo(ctx, input) {
     const downloadProgress = createProgressReporter(ctx, status.message_id, info.title, "⬇️ Downloading");
     const downloadResult = await downloadVideo(selectedUrl, info.headers, filePath, (current, total) => downloadProgress.update(current, total));
     await downloadProgress.finish(downloadResult.downloaded, downloadResult.total);
-    console.log(`[Download] ${downloadResult.ranged ? "4-range" : "single-stream"} transfer: ${downloadResult.downloaded} bytes`);
+    console.log(`[Download] ${downloadResult.ranged ? `${downloadResult.workers}-range` : "single-stream"} transfer: ${downloadResult.downloaded} bytes`);
     const stat = await import("node:fs/promises").then(fs => fs.stat(filePath));
     if (stat.size < 1024) throw new Error("Downloaded file is unexpectedly small.");
 

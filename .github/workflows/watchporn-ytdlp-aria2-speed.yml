@@ -48,9 +48,27 @@ jobs:
             duration: info.durationText,
             has1080p: Boolean(info.hdUrl),
             videoUrl: info.videoUrl,
-            referer: info.url
+            referer: info.url,
+            page
           };
           await writeFile("/tmp/watchporn-resolved.json", JSON.stringify(result));
+          // Supply yt-dlp with an explicit MP4 format. The signed endpoint ends
+          // in .php, so generic URL extraction incorrectly rejects its extension.
+          const ytdlpInfo = {
+            id: "watchporn-speed-test",
+            title: info.title || "WatchPorn speed test",
+            extractor: "generic",
+            extractor_key: "Generic",
+            webpage_url: page,
+            formats: [{
+              format_id: "direct-mp4",
+              url: info.videoUrl,
+              ext: "mp4",
+              protocol: "https",
+              http_headers: { Referer: info.url }
+            }]
+          };
+          await writeFile("/tmp/watchporn-ytdlp-info.json", JSON.stringify(ytdlpInfo));
           console.log("Resolved page:", page);
           console.log("Title:", info.title || "Unknown");
           console.log("Duration:", info.durationText || "Unknown");
@@ -62,8 +80,6 @@ jobs:
         run: |
           set -euo pipefail
           TEST_URL=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').videoUrl)")
-          REFERER=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').referer)")
-          TITLE=$(node -e "process.stdout.write(require('/tmp/watchporn-resolved.json').title || 'WatchPorn test')")
           echo "::add-mask::$TEST_URL"
           rm -f /tmp/watchporn-speed-test.mp4
 
@@ -74,11 +90,10 @@ jobs:
             --no-progress \
             --no-part \
             --force-overwrites \
-            --add-headers "Referer:$REFERER" \
             --downloader aria2c \
             --downloader-args "aria2c:-x 8 -s 8 -k 1M --file-allocation=none --summary-interval=1 --console-log-level=notice" \
-            -o /tmp/watchporn-speed-test.mp4 \
-            "$TEST_URL" >/tmp/watchporn-ytdlp.log 2>&1
+            -o /tmp/watchporn-speed-test.%(ext)s \
+            --load-info-json /tmp/watchporn-ytdlp-info.json >/tmp/watchporn-ytdlp.log 2>&1
           STATUS=$?
           set -e
           END=$(date +%s)

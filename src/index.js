@@ -212,12 +212,12 @@ async function startDownload(ctx, index, options = {}) {
         const uploadFinishedAt = Date.now();
         unlinkSync(file.path);
         const completionMessage =
-          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\\n\\n📄 <b>File:</b> " + escapeHtml(file.filename) +
-          "\\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
-          "\\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
-          "\\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
-          "\\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
-          "\\n\\n🧹 <b>Colab storage:</b> Temporary file removed";
+          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
+          "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
+          "\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
+          "\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
+          "\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
+          "\n\n🧹 <b>Colab storage:</b> Temporary file removed";
         console.log("[BEGG] Telegram upload completed; finalizing status notification.");
         const notificationUpdated = await withTimeout(
           statusEditor.editMessageText(chatId, status.message_id, completionMessage, { parse_mode: "HTML" }),

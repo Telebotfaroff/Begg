@@ -5,7 +5,7 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
-import { collectSearchResults } from "./services/collection-engine.js";
+import { collectSearchResults, collectPageResults } from "./services/collection-engine.js";
 import { PostgresStore } from "./services/postgres-store.js";
 import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
 
@@ -58,12 +58,19 @@ async function showResult(chatId, messageId, index) {
 async function runSearch(ctx, query) {
   const status = await ctx.reply("🔎 Searching Xfeed…");
   try {
-    const result = await xfeed.search(query, 1, resultLimit);
+    const isPageUrl = /^https?:\\/\\//i.test(query);
+    const result = isPageUrl
+      ? await xfeed.collectPage(query, 1, resultLimit)
+      : await xfeed.search(query, 1, resultLimit);
     if (!result.videos.length) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
       return;
     }
-    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.total || result.videos.length, sourceUrl: result.sourceUrl, index: 0 });
+    sessions.set(ctx.chat.id, {
+      query: result.query || query, mode: isPageUrl ? "page" : "search",
+      pageUrl: isPageUrl ? query : null, videos: result.videos,
+      total: result.total || result.videos.length, sourceUrl: result.sourceUrl, index: 0
+    });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {
@@ -204,7 +211,7 @@ async function runBatch(ctx, maxItems) {
   const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\n\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
   let batchId = null;
   try {
-    const collection = await collectSearchResults(xfeed, state.query, {
+    const collectOptions = {
       maxItems,
       pageSize: 10,
       onPage: async info => {
@@ -214,7 +221,10 @@ async function runBatch(ctx, maxItems) {
           (info.reportedTotal ? "\n📚 Website reports: <b>" + info.reportedTotal + "</b>" : ""),
           { parse_mode: "HTML" }).catch(() => {});
       }
-    });
+    };
+    const collection = state.mode === "page"
+      ? await collectPageResults(xfeed, state.pageUrl, collectOptions)
+      : await collectSearchResults(xfeed, state.query, collectOptions);
     if (!collection.videos.length) {
       await ctx.api.editMessageText(chatId, status.message_id, "No videos were found in the selected result pages.");
       return;

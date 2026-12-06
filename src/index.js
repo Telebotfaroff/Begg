@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { Bot, InlineKeyboard, InputFile } from "grammy";
+import * as cheerio from "cheerio";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
@@ -196,24 +197,67 @@ async function fetchThumbnail(video) {
   }
 }
 
-async function postFileNextLink(target, details, result) {
-  const url = String(result.share_url || "");
-  if (!url) throw new Error("FileNext did not return a share URL.");
-  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\n\n🎬 <b>" +
-    escapeHtml(String(details.title || "Untitled video").slice(0, 180)) + "</b>" +
-    (details.duration ? "\n⏱ " + escapeHtml(String(details.duration)) : "") +
-    (details.sourceKey ? "\n🌐 " + escapeHtml(String(details.sourceKey)) : "") +
-    "\n\n🔗 <a href=\"" + escapeHtml(url) + "\">Open FileNext video</a>";
-  const thumb = await fetchThumbnail(details);
-  if (thumb) {
+async function resolveFileNextPostMetadata(details = {}, result = {}) {
+  const metadata = { ...details };
+  const sourceUrl = String(details.url || details.sourceUrl || "");
+  if ((!metadata.title || !metadata.thumbnail) && /^https?:\\/\\//i.test(sourceUrl)) {
     try {
-      await bot.api.sendPhoto(target, new InputFile(thumb.buffer, thumb.filename), { caption, parse_mode: "HTML" });
-      return;
+      const response = await fetch(sourceUrl, {
+        headers: {
+          "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+          "accept": "text/html,application/xhtml+xml"
+        },
+        redirect: "follow",
+        signal: AbortSignal.timeout(12000)
+      });
+      if (response.ok) {
+        const html = await response.text();
+        const $ = cheerio.load(html);
+        metadata.title ||= $('meta[property="og:title"]').attr("content") ||
+          $('meta[name="twitter:title"]').attr("content") || $("h1").first().text().trim() ||
+          $("title").first().text().trim();
+        metadata.thumbnail ||= $('meta[property="og:image"]').attr("content") ||
+          $('meta[name="twitter:image"]').attr("content") || $("video").attr("poster") || "";
+        if (metadata.thumbnail) {
+          try { metadata.thumbnail = new URL(metadata.thumbnail, response.url || sourceUrl).href; } catch {}
+        }
+      }
     } catch (error) {
-      console.warn("[BEGG] FileNext channel thumbnail post failed; sending link text:", error.message);
+      console.warn("[BEGG] FileNext post metadata lookup failed:", error.message);
     }
   }
-  await bot.api.sendMessage(target, caption, { parse_mode: "HTML", link_preview_options: { is_disabled: false } });
+  metadata.title = String(metadata.title || result.name || result.filename || "BEGG video").trim().slice(0, 180);
+  metadata.thumbnail = String(metadata.thumbnail || "");
+  return metadata;
+}
+
+async function postFileNextLink(target, details = {}, result = {}) {
+  const url = String(result.share_url || result.url || "");
+  if (!url) throw new Error("FileNext did not return a share URL.");
+  const metadata = await resolveFileNextPostMetadata(details, result);
+  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\\n\\n🎬 <b>" +
+    escapeHtml(metadata.title) + "</b>" +
+    (metadata.duration ? "\\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
+    (metadata.sourceKey ? "\\n🌐 " + escapeHtml(String(metadata.sourceKey)) : "") +
+    "\\n\\n🔗 <a href=\\\"" + escapeHtml(url) + "\\">Open FileNext video</a>";
+  const thumb = await fetchThumbnail(metadata);
+  if (thumb) {
+    try {
+      await bot.api.sendPhoto(target, new InputFile(thumb.buffer, thumb.filename), {
+        caption, parse_mode: "HTML"
+      });
+      return { postedAs: "photo", title: metadata.title, thumbnail: true };
+    } catch (error) {
+      console.warn("[BEGG] FileNext channel photo post failed; using link preview:", error.message);
+    }
+  }
+  // Keep the title in the message even when the source image is unavailable.
+  // Telegram can then generate a rich preview from the FileNext share page.
+  await bot.api.sendMessage(target, caption, {
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: false, prefer_large_media: true }
+  });
+  return { postedAs: "link", title: metadata.title, thumbnail: false };
 }
 
 async function showResult(chatId, messageId, index) {

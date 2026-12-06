@@ -44,6 +44,13 @@ CREATE TABLE IF NOT EXISTS begg_jobs (
 );
 CREATE INDEX IF NOT EXISTS begg_jobs_status_created_idx ON begg_jobs(status, created_at);
 CREATE INDEX IF NOT EXISTS begg_jobs_batch_status_idx ON begg_jobs(batch_id, status);
+CREATE TABLE IF NOT EXISTS begg_user_settings (
+  owner_telegram_id BIGINT NOT NULL,
+  setting_key TEXT NOT NULL,
+  setting_value TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (owner_telegram_id, setting_key)
+);
 CREATE TABLE IF NOT EXISTS begg_source_checkpoints (
   source_key TEXT NOT NULL,
   page_url TEXT NOT NULL,
@@ -148,6 +155,27 @@ export class PostgresStore {
        updated_at=NOW() WHERE id=$1`,
       [batchId, status]
     );
+  }
+
+  async getUserSettings(ownerTelegramId) {
+    if (!this.pool) return {};
+    const result = await this.pool.query(
+      "SELECT setting_key, setting_value FROM begg_user_settings WHERE owner_telegram_id=$1",
+      [String(ownerTelegramId)]
+    );
+    return Object.fromEntries(result.rows.map(row => [row.setting_key, row.setting_value]));
+  }
+
+  async setUserSetting(ownerTelegramId, key, value) {
+    if (!this.pool) return false;
+    await this.pool.query(
+      `INSERT INTO begg_user_settings (owner_telegram_id, setting_key, setting_value)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (owner_telegram_id, setting_key) DO UPDATE
+       SET setting_value=EXCLUDED.setting_value, updated_at=NOW()`,
+      [String(ownerTelegramId), String(key), String(value ?? "")]
+    );
+    return true;
   }
 
   async close() {

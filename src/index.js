@@ -378,7 +378,7 @@ bot.command("search", async ctx => {
   const query = ctx.match?.trim();
   if (!query) {
     pendingSearch.add(ctx.chat.id);
-    return ctx.reply("🌐 <b>Choose a search website</b>\\n\\nSelect the source, then send your search keyword.", {
+    return ctx.reply("🌐 <b>Choose a search website</b>\n\nSelect the source, then send your search keyword.", {
       parse_mode: "HTML", reply_markup: sourceKeyboard()
     });
   }
@@ -393,7 +393,7 @@ bot.command("source", async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\\n/search — choose a website, then enter a keyword\\n/search keyword — search using your selected website\\n/source — change the default website\\nYou can also send a supported listing URL directly.\\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\nYou can also send a supported listing URL directly.\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
@@ -410,7 +410,7 @@ bot.callbackQuery(/^source:(xfeed|justporn|watchporn)$/, async ctx => {
   pendingSearch.add(ctx.chat.id);
   await ctx.answerCallbackQuery({ text: key + " selected" });
   await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
-    "✅ <b>" + key + " selected</b>\\n\\nNow send the keyword you want to search.", { parse_mode: "HTML" });
+    "✅ <b>" + key + " selected</b>\n\nNow send the keyword you want to search.", { parse_mode: "HTML" });
 });
 bot.callbackQuery(/^page:/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });

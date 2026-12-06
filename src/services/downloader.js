@@ -161,7 +161,9 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
       "--file-access-retries", "3", "--retry-sleep", "1", "--max-filesize", String(maxBytes),
       "--concurrent-fragments", String(Math.max(1, Math.min(16, Number(process.env.YTDLP_CONCURRENT_FRAGMENTS || 8)))),
-      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      ...(video.referer ? ["--referer", video.referer] : []),\n      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      "--remux-video", "mp4", "--merge-output-format", "mp4",
+      ...(video.referer ? ["--referer", video.referer] : []),
+      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),
+      "--remux-video", "mp4", "--merge-output-format", "mp4",
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];

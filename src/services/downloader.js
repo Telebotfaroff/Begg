@@ -252,29 +252,49 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];
     const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "", stderr = "", buffer = "";
+    let stdout = "", stderr = "", stdoutBuffer = "", stderrBuffer = "", lastProgressKey = "";
+    const consumeProgress = rawLine => {
+      const line = String(rawLine).trim();
+      // yt-dlp prefixes custom --progress-template output with "download:".
+      // Depending on the yt-dlp version, progress may also arrive as [download] output.
+      const match = line.match(/^(?:download:|\\[download\\]\\s*)?(\\d+)\\|(\\d+|NA)\\|(\\d+|NA)\\|([\\d.]+|NA)\\|([\\d.]+|NA)$/i);
+      if (!match) return;
+      const current = Number(match[1]) || 0;
+      const exactTotal = match[2] === "NA" ? 0 : Number(match[2]) || 0;
+      const estimatedTotal = match[3] === "NA" ? 0 : Number(match[3]) || 0;
+      const total = exactTotal || estimatedTotal;
+      const speed = match[4] === "NA" ? 0 : Number(match[4]) || 0;
+      const eta = match[5] === "NA" ? null : Number(match[5]);
+      const key = [current, total, speed, eta].join(":");
+      if (key === lastProgressKey) return;
+      lastProgressKey = key;
+      onProgress({ current, total, totalEstimated: !exactTotal && !!estimatedTotal, speed, eta, unit: "bytes" });
+    };
+    const consumeChunk = (chunk, stream) => {
+      let buffer = stream === "stdout" ? stdoutBuffer : stderrBuffer;
+      buffer += chunk.toString();
+      const lines = buffer.split(/\\r?\\n|\\r/);
+      buffer = lines.pop() || "";
+      if (stream === "stdout") stdoutBuffer = buffer;
+      else stderrBuffer = buffer;
+      for (const line of lines) consumeProgress(line);
+    };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
       stdout += chunk;
       if (stdout.length > 20000) stdout = stdout.slice(-12000);
-      buffer += chunk;
-      const lines = buffer.split("\n"); buffer = lines.pop() || "";
-      for (const line of lines) {
-        const match = line.trim().match(/^(?:\[download\]\s*)?(\d+)\|(\d+|NA)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/);
-        if (!match) continue;
-        const current = Number(match[1]) || 0;
-        const exactTotal = match[2] === "NA" ? 0 : Number(match[2]) || 0;
-        const estimatedTotal = match[3] === "NA" ? 0 : Number(match[3]) || 0;
-        const total = exactTotal || estimatedTotal;
-        const speed = match[4] === "NA" ? 0 : Number(match[4]) || 0;
-        const eta = match[5] === "NA" ? null : Number(match[5]);
-        onProgress({ current, total, totalEstimated: !exactTotal && !!estimatedTotal, speed, eta, unit: "bytes" });
-      }
+      consumeChunk(chunk, "stdout");
     });
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", chunk => { stderr += chunk; if (stderr.length > 12000) stderr = stderr.slice(-8000); });
+    child.stderr.on("data", chunk => {
+      stderr += chunk;
+      if (stderr.length > 12000) stderr = stderr.slice(-8000);
+      consumeChunk(chunk, "stderr");
+    });
     child.on("error", reject);
     child.on("close", code => {
+      if (stdoutBuffer) consumeProgress(stdoutBuffer);
+      if (stderrBuffer) consumeProgress(stderrBuffer);
       if (code !== 0) return reject(new Error("yt-dlp failed (exit " + code + "): " + stderr.slice(-1600)));
       const paths = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       const filePath = paths.map(line => line.replace(/^\[download\]\s*/, "")).find(line => line.startsWith("/") && !line.includes("|"));

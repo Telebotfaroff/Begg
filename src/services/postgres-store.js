@@ -116,6 +116,26 @@ export class PostgresStore {
     }
   }
 
+  async updateJob(batchId, sourceKey, sourceVideoId, status, error = null) {
+    if (!this.pool) return;
+    await this.pool.query(
+      `UPDATE begg_jobs j SET status=$4, last_error=$5, attempts=CASE WHEN $4='failed' THEN attempts+1 ELSE attempts END, updated_at=NOW()
+       FROM begg_videos v WHERE j.video_id=v.id AND j.batch_id=$1 AND v.source_key=$2 AND v.source_video_id=$3`,
+      [batchId, sourceKey, String(sourceVideoId), status, error ? String(error).slice(0, 2000) : null]
+    );
+  }
+
+  async updateBatch(batchId, status) {
+    if (!this.pool) return;
+    await this.pool.query(
+      `UPDATE begg_batches SET status=$2,
+       completed_count=(SELECT COUNT(*) FROM begg_jobs WHERE batch_id=$1 AND status='completed'),
+       failed_count=(SELECT COUNT(*) FROM begg_jobs WHERE batch_id=$1 AND status='failed'),
+       updated_at=NOW() WHERE id=$1`,
+      [batchId, status]
+    );
+  }
+
   async close() {
     if (this.pool) await this.pool.end();
   }

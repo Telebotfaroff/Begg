@@ -109,18 +109,52 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
   const maxBytes = Number(process.env.MAX_DOWNLOAD_MB || 1800) * 1024 * 1024;
   try {
     if (video.directUrl) {
-      let useAria2 = true;
+      let useAria2 = false;
+      const requestHeaders = {
+        "User-Agent": "Mozilla/5.0",
+        Referer: video.referer || "https://xfeed.com/",
+        ...(video.httpHeaders || {})
+      };
       try {
-        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", ...(video.httpHeaders || {}) }, validateStatus: status => status >= 200 && status < 500 });
+        const head = await axios.head(video.directUrl, {
+          timeout: 20000,
+          headers: requestHeaders,
+          validateStatus: status => status >= 200 && status < 500
+        });
         const length = Number(head.headers["content-length"] || 0);
-        const ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
         if (head.status >= 400) throw new Error("Source returned HTTP " + head.status);
-        if (!ranges) useAria2 = false;
+      } catch (error) {
+        if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;
+        // Some video CDNs reject HEAD even though normal and ranged GET requests work.
+      }
+
+      // Do not rely only on Accept-Ranges: many CDNs omit it on HEAD responses.
+      // A real one-byte range probe tells us whether aria2 can split this MP4 safely.
+      let probe;
+      try {
+        probe = await axios.get(video.directUrl, {
+          responseType: "stream",
+          timeout: 20000,
+          headers: { ...requestHeaders, Range: "bytes=0-0", "Accept-Encoding": "identity" },
+          validateStatus: status => status >= 200 && status < 500
+        });
+        const contentRange = String(probe.headers["content-range"] || "");
+        const rangeMatch = contentRange.match(/^bytes\\s+0-0\\/(\\d+)$/i);
+        const total = Number(rangeMatch?.[1] || 0);
+        if (probe.status === 206 && rangeMatch && total > 0) {
+          if (total > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
+          useAria2 = true;
+        } else if (probe.status >= 400) {
+          throw new Error("Source returned HTTP " + probe.status);
+        }
       } catch (error) {
         if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;
         useAria2 = false;
+      } finally {
+        probe?.data?.destroy();
       }
+
       if (useAria2) {
         await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video);
       } else {

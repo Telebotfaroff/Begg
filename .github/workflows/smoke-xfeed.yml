@@ -1,4 +1,5 @@
 name: Xfeed provider smoke test
+# Fresh live check requested on 2026-12-06
 on:
   push:
     paths:

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectSearchResults } from "../src/services/collection-engine.js";
+import { collectSearchResults, collectPageResults } from "../src/services/collection-engine.js";
 
 test("collects multiple pages and removes duplicate video IDs", async () => {
   const provider = {
@@ -28,4 +28,17 @@ test("respects a customised maximum result count", async () => {
   assert.equal(result.videos.length, 15);
   assert.equal(result.pagesScanned, 2);
   assert.equal(calls, 2);
+});
+
+test("crawls website page pagination and removes duplicates", async () => {
+  const provider = {
+    async collectPage(_url, page) {
+      if (page === 1) return { total: 3, videos: [{ id: "x" }, { id: "y" }] };
+      if (page === 2) return { total: 3, videos: [{ id: "y" }, { id: "z" }] };
+      return { total: 3, videos: [] };
+    }
+  };
+  const result = await collectPageResults(provider, "https://example.com/category/", { maxItems: 10, pageSize: 2 });
+  assert.deepEqual(result.videos.map(video => video.id), ["x", "y", "z"]);
+  assert.equal(result.pagesScanned, 2);
 });

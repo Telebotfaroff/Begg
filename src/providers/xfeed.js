@@ -17,6 +17,22 @@ function videosFromBootstrap(html){for(const variable of ["VIDEOS_JSON","INDEX_J
 function videosFromCards(html){const $=cheerio.load(html),results=[],seen=new Set();$("a[href*='/video/'], [data-video]").each((_,element)=>{const node=$(element),anchor=node.is("a")?node:node.find("a[href*='/video/']").first(),href=anchor.attr("href")||"",id=node.attr("data-video")||anchor.attr("data-video")||href.match(/\/video\/([^/?#]+)/)?.[1];if(!id||seen.has(String(id)))return;seen.add(String(id));const card=node.closest(".horizontallen, .verticallen, .video, .thumb, .item").length?node.closest(".horizontallen, .verticallen, .video, .thumb, .item"):node,image=card.find(".img, img").first();results.push(normalizeVideo({id,u:href||"/video/"+id,t:card.find(".thumb-title, .title").first().text().trim()||anchor.attr("title")||anchor.text().trim(),un:card.find(".nickname, .username").first().text().trim(),d:card.find(".kr.time, .time, .duration").first().text().trim(),img:image.attr("data-bg")||image.attr("data-src")||image.attr("src")||""}));});return results;}
 export class XfeedProvider{
  async search(query,page=1,limit=10){const clean=String(query||"").trim().replace(/\s+/g," ");if(!clean)throw new Error("Enter a search term.");const slug=clean.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");const path=page>1?slug+"?pn="+encodeURIComponent(page):slug;const response=await http.get(path),html=String(response.data);let videos=videosFromBootstrap(html).map(item=>normalizeVideo(item));if(!videos.length)videos=videosFromCards(html);const unique=new Map();for(const video of videos)if(video.id&&!unique.has(video.id))unique.set(video.id,video);const total=html.match(/window\.VIDEOS_FOUND\s*=\s*['"]?([\d,]+)/);return{query:clean,page,total:total?Number(total[1].replace(/,/g,"")):null,videos:[...unique.values()].slice(0,limit),sourceUrl:response.request?.res?.responseUrl||new URL(path,BASE).toString()};}
+ async collectPage(pageUrl,page=1,limit=10){
+  let target;
+  try { target = new URL(pageUrl); } catch { throw new Error("Enter a valid website page URL."); }
+  if (!["xfeed.com","www.xfeed.com"].includes(target.hostname.toLowerCase())) {
+   throw new Error("This page URL is not supported by the Xfeed adapter.");
+  }
+  if (page > 1) target.searchParams.set("pn",String(page));
+  else target.searchParams.delete("pn");
+  const {data}=await http.get(target.toString()),html=String(data);
+  let videos=videosFromBootstrap(html).map(item=>normalizeVideo(item));
+  if(!videos.length)videos=videosFromCards(html);
+  const unique=new Map();
+  for(const video of videos)if(video.id&&!unique.has(video.id))unique.set(video.id,video);
+  const totalMatch=html.match(/window\\.VIDEOS_FOUND\\s*=\\s*['"]?([\\d,]+)/);
+  return {page,total:totalMatch?Number(totalMatch[1].replace(/,/g,"")):null,videos:[...unique.values()].slice(0,limit),sourceUrl:target.toString()};
+ }
  async suggestions(query){const first=String(query||"").trim().charAt(0).toLowerCase();if(!first)return[];const{data}=await http.get("suggest.cgi",{params:{js:1,v3:first}});return(Array.isArray(data)?data:[]).map(item=>({query:String(item.q||""),count:Number(item.n||0)}));}
  async getVideo(video){const target=video.url||new URL("/video/"+encodeURIComponent(video.id),BASE).toString();const{data}=await http.get(target),html=String(data),info=extractAssignedObject(html,"VIDEO_INFO")||{},embed=html.match(/window\.EMBED_URL\s*=\s*"([^"]+)"/),$=cheerio.load(html);const title=info.title||$(".video-info__title h2.video-title").first().text().trim()||video.title,thumbnail=video.thumbnail||$("meta[property='og:image']").attr("content")||"",directUrl=info.d_url||"",hlsUrl=info.embed_url||embed?.[1]||"";return{...video,title,duration:displayDuration(info.duration??video.duration??""),durationSeconds:Number(info.duration??video.durationSeconds??0)||video.durationSeconds,directUrl:directUrl?new URL(directUrl,BASE).toString():"",hlsUrl:hlsUrl?new URL(hlsUrl,BASE).toString():"",thumbnail:thumbnail?new URL(thumbnail,BASE).toString():"",width:Number(info.width||0)||undefined,height:Number(info.height||0)||undefined};}
 }

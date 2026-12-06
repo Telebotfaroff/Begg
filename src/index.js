@@ -29,6 +29,7 @@ const selectedDestinations = new Map();
 const channelConfigs = new Map();
 const OWNER_ID = "7367490186";
 const pendingChannelSetup = new Map();
+const pendingAccessAction = new Map();
 let botUserId = null;
 const validDestinations = new Set(["telegram", "filenext", "both"]);
 const configuredDestination = String(process.env.DEFAULT_UPLOAD_DESTINATION || "telegram").toLowerCase();
@@ -49,7 +50,47 @@ function destinationSettingsKeyboard(current) {
   return new InlineKeyboard()
     .text((current === "telegram" ? "✓ " : "") + "📨 Telegram", "prefdest:telegram").row()
     .text((current === "filenext" ? "✓ " : "") + "☁️ FileNext", "prefdest:filenext").row()
-    .text((current === "both" ? "✓ " : "") + "🔁 Both", "prefdest:both");
+    .text((current === "both" ? "✓ " : "") + "🔁 Both", "prefdest:both").row()
+    .text("⬅️ Main menu", "menu:home");
+}
+function homeKeyboard(owner = false) {
+  const keyboard = new InlineKeyboard()
+    .text("🔎 Search videos", "menu:search").text("🔗 Paste website URL", "menu:url").row()
+    .text("⚙️ Settings", "menu:settings").text("📡 Upload channels", "menu:channels");
+  if (owner) keyboard.row().text("🛡 Manage users", "menu:access");
+  return keyboard;
+}
+function sourceKeyboard() {
+  return new InlineKeyboard()
+    .text("Xfeed", "source:xfeed").text("JustPorn", "source:justporn").row()
+    .text("WatchPorn", "source:watchporn").row()
+    .text("⬅️ Main menu", "menu:home");
+}
+function settingsKeyboard() {
+  return new InlineKeyboard()
+    .text("📤 Default upload destination", "settings:destination").row()
+    .text("📡 Upload channels", "menu:channels").row()
+    .text("⬅️ Main menu", "menu:home");
+}
+function accessKeyboard(users = []) {
+  const keyboard = new InlineKeyboard()
+    .text("➕ Allow user", "access:add").text("➖ Refresh users", "access:remove").row();
+  for (const id of users.filter(id => id !== OWNER_ID).slice(0, 8)) keyboard.text("❌ " + id, "access:revoke:" + id).row();
+  return keyboard.text("⬅️ Main menu", "menu:home");
+}
+async function showHome(ctx, edit = false) {
+  const text = "🎬 <b>BEGG CONTROL CENTER</b>\n\nWhat would you like to do?\n\n📤 Default destination: <b>" + destinationLabel(await destinationFor(ctx.from.id)) + "</b>\n🌐 Sources: <b>Xfeed · JustPorn · WatchPorn</b>\n⚡ Downloads and uploads are managed automatically.";
+  const options = { parse_mode: "HTML", reply_markup: homeKeyboard(isOwner(ctx)) };
+  if (edit && ctx.callbackQuery?.message) return ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, text, options);
+  return ctx.reply(text, options);
+}
+async function showAccessPanel(ctx, edit = false) {
+  if (!isOwner(ctx)) return ctx.reply("Owner only.");
+  const users = [...allowedUsers].sort();
+  const text = "🛡 <b>USER ACCESS CONTROL</b>\n\n👑 Owner: <code>" + OWNER_ID + "</code>\n👥 Allowed users: <b>" + users.length + "</b>\n\n" + users.map(id => "• <code>" + id + "</code>" + (id === OWNER_ID ? " — owner" : "")).join("\n") + "\n\nTap a user below to revoke access, or add a user.";
+  const options = { parse_mode: "HTML", reply_markup: accessKeyboard(users) };
+  if (edit && ctx.callbackQuery?.message) return ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, text, options);
+  return ctx.reply(text, options);
 }
 const pendingSearch = new Set();
 const providers = [
@@ -101,13 +142,15 @@ function channelsKeyboard() {
     .text("🎬 Set Telegram video channel", "channel:set:telegram").row()
     .text("🔗 Set FileNext link channel", "channel:set:filenext").row()
     .text("♻️ Clear Telegram channel", "channel:clear:telegram").row()
-    .text("♻️ Clear FileNext channel", "channel:clear:filenext");
+    .text("♻️ Clear FileNext channel", "channel:clear:filenext").row()
+    .text("⬅️ Main menu", "menu:home");
 }
 const makeBar = (index, count, mode) => {
   const keyboard = new InlineKeyboard();
   if (count > 1) keyboard.text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row();
   keyboard.text("⬇️ Download", "download:" + index);
   if (mode !== "video") keyboard.row().text("📥 Download All", "batch:menu");
+  keyboard.row().text("🏠 Menu", "menu:home");
   return keyboard;
 };
 
@@ -566,13 +609,8 @@ async function runBatch(ctx, maxItems, destination = null) {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and use your saved upload destination.\n\n📤 Current upload destination: <b>" + destinationLabel(await destinationFor(ctx.from.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination and <code>/channels</code> to configure separate upload channels.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
+  await showHome(ctx);
 });
-function sourceKeyboard() {
-  return new InlineKeyboard()
-    .text("Xfeed", "source:xfeed").text("JustPorn", "source:justporn").row()
-    .text("WatchPorn", "source:watchporn");
-}
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;
   const query = ctx.match?.trim();
@@ -617,7 +655,7 @@ bot.command("channels", async ctx => {
 bot.command("settings", async ctx => {
   if (!isAllowed(ctx)) return;
   const current = await destinationFor(ctx.from.id);
-  await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Change upload destination", "settings:destination") });
+  await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: settingsKeyboard() });
 });
 bot.command("source", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -664,6 +702,66 @@ bot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {
     "✅ <b>Upload destination updated</b>\n\nDefault destination: <b>" + destinationLabel(destination) + "</b>\n\nNew downloads and batches will use this destination unless you choose another.",
     { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });
 });
+bot.callbackQuery(/^menu:home$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  await showHome(ctx, true);
+});
+bot.callbackQuery(/^menu:search$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "🌐 <b>Choose a website</b>\n\nSelect a source, then send a keyword or listing URL.",
+    { parse_mode: "HTML", reply_markup: sourceKeyboard() });
+});
+bot.callbackQuery(/^menu:url$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  await ctx.reply("🔗 <b>Send a website URL</b>\n\nPaste an Xfeed, JustPorn or WatchPorn video, category, performer, model or listing URL.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("⬅️ Main menu", "menu:home") });
+});
+bot.callbackQuery(/^menu:settings$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  const current = await destinationFor(ctx.from.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "⚙️ <b>BEGG SETTINGS</b>\n\n📤 Default upload destination: <b>" + destinationLabel(current) + "</b>\n📡 Manage output channels and delivery preferences.",
+    { parse_mode: "HTML", reply_markup: settingsKeyboard() });
+});
+bot.callbackQuery(/^menu:channels$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  const config = await getChannelConfig(ctx.from.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
+    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext) +
+    "\n\n" + (databaseReady ? "Settings persist in PostgreSQL." : "Settings last for this runtime unless set in environment variables."),
+    { parse_mode: "HTML", reply_markup: channelsKeyboard() });
+});
+bot.callbackQuery(/^menu:access$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  await ctx.answerCallbackQuery();
+  await showAccessPanel(ctx, true);
+});
+bot.callbackQuery(/^access:add$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  pendingAccessAction.set(String(ctx.from.id), "allow");
+  await ctx.answerCallbackQuery();
+  await ctx.reply("➕ <b>Allow a user</b>\n\nSend their numeric Telegram user ID. Send /cancel to stop.", { parse_mode: "HTML" });
+});
+bot.callbackQuery(/^access:remove$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  await ctx.answerCallbackQuery();
+  await showAccessPanel(ctx, true);
+});
+bot.callbackQuery(/^access:revoke:(\d{5,20})$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  const userId = ctx.callbackQuery.data.split(":")[2];
+  if (userId === OWNER_ID) return ctx.answerCallbackQuery({ text: "Owner access is permanent.", show_alert: true });
+  allowedUsers.delete(userId);
+  if (databaseReady) await store.setAllowedUser(userId, false, OWNER_ID);
+  await ctx.answerCallbackQuery({ text: "Access revoked." });
+  await showAccessPanel(ctx, true);
+});
 bot.command("allow", async ctx => {
   if (!isOwner(ctx)) return ctx.reply("Owner only.");
   const userId = String(ctx.match || "").trim();
@@ -689,10 +787,27 @@ bot.command("users", async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\n/channels — configure separate Telegram video and FileNext link channels\n/allow ID — owner: grant access\n/deny ID — owner: revoke access\n/users — owner: list allowed users\nYou can also send a supported listing URL directly.\n/start — open BEGG");
+  await ctx.reply("Use the buttons in the BEGG Control Center to search, browse, configure delivery and manage access. You can also send a supported website URL or search keyword directly.\n\n/start — open the control center");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx)) return;
+  const pendingAccess = pendingAccessAction.get(String(ctx.from.id));
+  if (pendingAccess) {
+    if (ctx.message.text.trim() === "/cancel") {
+      pendingAccessAction.delete(String(ctx.from.id));
+      return ctx.reply("Cancelled.", { reply_markup: homeKeyboard(true) });
+    }
+    const userId = ctx.message.text.trim();
+    if (!/^\d{5,20}$/.test(userId)) return ctx.reply("Send a numeric Telegram user ID, or /cancel.");
+    if (userId === OWNER_ID) return ctx.reply("Owner access is permanent. Send another ID or /cancel.");
+    pendingAccessAction.delete(String(ctx.from.id));
+    allowedUsers.add(userId);
+    if (databaseReady) await store.setAllowedUser(userId, true, OWNER_ID);
+    await ctx.reply("✅ Access granted to <code>" + userId + "</code>" +
+      (databaseReady ? "\n💾 Saved in PostgreSQL." : "\n⚠️ This change lasts only for the current runtime."),
+      { parse_mode: "HTML", reply_markup: accessKeyboard([...allowedUsers].sort()) });
+    return;
+  }
   const pendingChannel = pendingChannelSetup.get(String(ctx.from.id));
   if (pendingChannel) {
     if (ctx.message.text.trim() === "/cancel") {
@@ -793,6 +908,10 @@ try {
   botUserId = me.id;
   console.log("[BEGG] Bot authenticated: @" + me.username + " (ID " + me.id + ")");
   console.log("[BEGG] Long polling started. Send /start to the bot.");
+  await bot.api.setMyCommands([
+    { command: "start", description: "Open BEGG Control Center" },
+    { command: "help", description: "How to use BEGG" }
+  ]);
   await bot.start({
     onStart: info => console.log("[BEGG] Polling active as @" + info.username),
     allowed_updates: ["message", "callback_query"]

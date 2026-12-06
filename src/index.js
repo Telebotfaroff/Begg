@@ -123,12 +123,18 @@ async function fetchThumbnail(video) {
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     const contentType = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
-    if (!contentType.startsWith("image/")) throw new Error("Thumbnail URL did not return an image");
     const declaredSize = Number(response.headers.get("content-length") || 0);
     if (declaredSize > 8 * 1024 * 1024) throw new Error("Thumbnail exceeds 8 MB");
     const buffer = Buffer.from(await response.arrayBuffer());
     if (!buffer.length || buffer.length > 8 * 1024 * 1024) throw new Error("Thumbnail is empty or too large");
-    const extension = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+    const isPng = buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isWebp = buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
+    const isGif = buffer.toString("ascii", 0, 3) === "GIF";
+    if (!contentType.startsWith("image/") && !isPng && !isJpeg && !isWebp && !isGif) {
+      throw new Error("Thumbnail URL did not return an image");
+    }
+    const extension = isPng ? "png" : isWebp ? "webp" : isGif ? "gif" : "jpg";
     return { buffer, filename: "begg-thumbnail." + extension };
   } catch (error) {
     console.warn("[BEGG] Website thumbnail fetch failed:", error.message);
@@ -191,6 +197,14 @@ async function showResult(chatId, messageId, index) {
   await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
+
+function formatDeliverySuccess(item) {
+  const destination = escapeHtml(item.destination);
+  const target = item.target ? " → <code>" + escapeHtml(String(item.target)) + "</code>" : "";
+  const result = item.url ? '<a href="' + escapeHtml(item.url) + '">Open FileNext link</a>' : "video uploaded";
+  const warning = item.postError ? " · link-channel post failed: " + escapeHtml(String(item.postError.message).slice(0, 160)) : "";
+  return destination + target + ": " + result + warning;
+}
 
 async function deliverFile({ destination, chatId, file, details, channels, onStatus }) {
   const jobs = [];
@@ -368,7 +382,7 @@ async function startDownload(ctx, index, destination = "telegram") {
 
         const uploadFinishedAt = Date.now();
         if (!delivery.failures.length) unlinkSync(file.path);
-        const deliveredText = delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n");
+        const deliveredText = delivery.successes.map(formatDeliverySuccess).join("\n");
         const failedText = delivery.failures.length ? "\n\n⚠️ Failed: " + delivery.failures.map(error => escapeHtml(error.message.slice(0, 220))).join("\n") : "";
         await ctx.api.editMessageText(chatId, status.message_id,
           "🎉 <b>BEGG · DELIVERY FINISHED</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
@@ -507,7 +521,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
           "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
           "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
           "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>" +
-          (delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n") || "") +
+          (delivery.successes.map(formatDeliverySuccess).join("\n") || "") +
           (delivery.failures.length ? "\n⚠️ Partial upload failure: " + escapeHtml(delivery.failures.map(error => error.message).join(" | ").slice(0, 350)) + "\n💾 File retained: <code>" + escapeHtml(file.path) + "</code>" : ""),
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {

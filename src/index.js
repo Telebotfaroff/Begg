@@ -3,6 +3,8 @@ import { Bot, InlineKeyboard } from "grammy";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
+import { justPorn } from "./providers/justporn.js";
+import { watchPorn } from "./providers/watchporn.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
 import { collectSearchResults, collectPageResults } from "./services/collection-engine.js";
@@ -20,6 +22,18 @@ let databaseReady = false;
 const downloadQueue = new PQueue({ concurrency: 1 });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
+const providers = [
+  { key: "xfeed", hosts: ["xfeed.com", "www.xfeed.com"], provider: xfeed },
+  { key: "justporn", hosts: ["justporn.com", "www.justporn.com"], provider: justPorn },
+  { key: "watchporn", hosts: ["watchporn.to", "www.watchporn.to"], provider: watchPorn }
+];
+function providerForUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error("Enter a valid URL."); }
+  const found = providers.find(item => item.hosts.includes(url.hostname.toLowerCase()));
+  if (!found) throw new Error("Unsupported website. Supported: Xfeed, JustPorn and WatchPorn.");
+  return found;
+}
 const storage = process.env.DOWNLOAD_DIR || "/content/begg-storage";
 const resultLimit = Math.max(1, Math.min(10, Number(process.env.SEARCH_RESULT_LIMIT || 10)));
 const allowedUsers = new Set((process.env.ALLOWED_USERS || "").split(",").map(v => v.trim()).filter(Boolean));
@@ -56,7 +70,7 @@ async function showResult(chatId, messageId, index) {
 }
 
 async function runSearch(ctx, query) {
-  const status = await ctx.reply("🔎 Searching Xfeed…");
+  const isPageUrl = /^https?:\\/\\//i.test(query);\n  let selected;\n  try { selected = isPageUrl ? providerForUrl(query) : providers.find(item => item.key === "xfeed"); } catch (error) { return ctx.reply("❌ " + error.message); }\n  const status = await ctx.reply("🔎 Searching " + selected.key + "…");
   try {
     const isPageUrl = query.startsWith("http://") || query.startsWith("https://");
     const result = isPageUrl
@@ -95,7 +109,7 @@ async function startDownload(ctx, index) {
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
-    const details = await xfeed.getVideo(video);
+    const details = await sessions.get(chatId).provider.getVideo(video);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
@@ -232,7 +246,7 @@ async function runBatch(ctx, maxItems) {
     let selectedVideos = collection.videos;
     let skippedDuplicates = 0;
     if (databaseReady) {
-      selectedVideos = await store.filterNotCompleted("xfeed", selectedVideos);
+      selectedVideos = await store.filterNotCompleted(state.sourceKey, selectedVideos);
       skippedDuplicates = collection.videos.length - selectedVideos.length;
     }
     if (!selectedVideos.length) {
@@ -245,7 +259,7 @@ async function runBatch(ctx, maxItems) {
     if (databaseReady) {
       batchId = await store.createBatch({
         ownerTelegramId: ctx.from.id,
-        sourceKey: "xfeed",
+        sourceKey: state.sourceKey,
         sourceUrl: state.sourceUrl || "https://xfeed.com/",
         queryText: state.query,
         mode: "manual",
@@ -259,12 +273,12 @@ async function runBatch(ctx, maxItems) {
       const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
       let file;
       try {
-        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "downloading");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading");
         await ctx.api.editMessageText(chatId, status.message_id,
           "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
           "</b>\n📄 <b>" + title + "</b>\n\nPreparing download…",
           { parse_mode: "HTML" }).catch(() => {});
-        const details = await xfeed.getVideo(video);
+        const details = await state.provider.getVideo(video);
         let lastDownloadUpdate = 0;
         const downloadStarted = Date.now();
         file = await downloadVideo(details, storage, async progress => {
@@ -276,7 +290,7 @@ async function runBatch(ctx, maxItems) {
             current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated,
             speed: progress.speed || 0, eta: progress.eta,
             elapsed: (now - downloadStarted) / 1000, status: "Batch " + (index + 1) + "/" + selectedVideos.length,
-            detail: "Source: Xfeed · Sequential batch processing"
+            detail: "Source: " + state.sourceKey + " · Sequential batch processing"
           }), { parse_mode: "HTML" }).catch(() => {});
         });
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "uploading");
@@ -339,7 +353,7 @@ async function runBatch(ctx, maxItems) {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> to begin.", { parse_mode: "HTML" });
+  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> or send a supported website page URL.", { parse_mode: "HTML" });
 });
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;

@@ -468,7 +468,17 @@ bot.command("search", async ctx => {
   }
   await runSearch(ctx, query);
 });
-bot.command("destination", async ctx => {\n  if (!isAllowed(ctx)) return;\n  const current = destinationFor(ctx.chat.id);\n  await ctx.reply("📤 <b>Default upload destination</b>\\n\\nCurrent: <b>" + destinationLabel(current) + "</b>\\n\\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });\n});\nbot.command("settings", async ctx => {\n  if (!isAllowed(ctx)) return;\n  const current = destinationFor(ctx.chat.id);\n  await ctx.reply("⚙️ <b>BEGG Settings</b>\\n\\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Change upload destination", "settings:destination") });\n});\nbot.command("source", async ctx => {
+bot.command("destination", async ctx => {
+  if (!isAllowed(ctx)) return;
+  const current = destinationFor(ctx.chat.id);
+  await ctx.reply("📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
+});
+bot.command("settings", async ctx => {
+  if (!isAllowed(ctx)) return;
+  const current = destinationFor(ctx.chat.id);
+  await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Change upload destination", "settings:destination") });
+});
+bot.command("source", async ctx => {
   if (!isAllowed(ctx)) return;
   pendingSearch.add(ctx.chat.id);
   await ctx.reply("🌐 <b>Select your default search source</b>", {

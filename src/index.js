@@ -44,12 +44,11 @@ mkdirSync(storage, { recursive: true });
 
 if (!allowedUsers.size) throw new Error("ALLOWED_USERS must contain your Telegram user ID. BEGG is private by default.");
 const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
-const makeBar = (index, count) => {
-  const state = [...sessions.values()].find(item => item.videos?.length === count && item.index === index);
+const makeBar = (index, count, mode) => {
   const keyboard = new InlineKeyboard();
   if (count > 1) keyboard.text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row();
   keyboard.text("⬇️ Download", "download:" + index);
-  if (state?.mode !== "video") keyboard.row().text("📥 Download All", "batch:menu");
+  if (mode !== "video") keyboard.row().text("📥 Download All", "batch:menu");
   return keyboard;
 };
 
@@ -70,7 +69,7 @@ async function showResult(chatId, messageId, index) {
   state.index = nextIndex;
   const video = state.videos[nextIndex];
   const caption = videoCaption(video, nextIndex, state.total);
-  const reply_markup = makeBar(nextIndex, state.videos.length);
+  const reply_markup = makeBar(nextIndex, state.videos.length, state.mode);
   const photoUrl = isTelegramPhotoUrl(video.thumbnail) ? video.thumbnail : null;
 
   if (messageId) {
@@ -137,6 +136,7 @@ async function runSearch(ctx, query) {
           console.warn("[BEGG] Related-content lookup failed:", relatedError.message);
         }
       }
+      details.relatedCount = relatedVideos.length;
       result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
     } else {
       result = isPageUrl

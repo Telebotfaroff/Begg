@@ -10,7 +10,7 @@ const safeName = value => String(value || "video").normalize("NFKD").replace(/[^
 const parseBytes = value => {
   const match = String(value).match(/^([\d.]+)\s*(B|KiB|MiB|GiB|TiB)?$/i);
   if (!match) return 0;
-  const units = { B: 1, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776 };
+  const units = { B: 1, KB: 1000, MB: 1000000, GB: 1000000000, TB: 1000000000000, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776 };
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
@@ -29,7 +29,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
       url
     ];
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "", stdout = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
+    let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
       stdout += chunk;
@@ -39,14 +39,19 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
     child.stderr.on("data", chunk => {
       stderr += chunk;
       if (stderr.length > 12000) stderr = stderr.slice(-8000);
-      const line = chunk.toString();
-      const match = line.match(/(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\/(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\s*\((\d+)%\).*?DL:([\d.]+\s*(?:B|KiB|MiB|GiB)?)\s*ETA:([^\]\s]+)/i);
+      progressBuffer = (progressBuffer + chunk.toString().replace(/\u001b\[[0-9;]*m/g, "")).slice(-6000);
+      const matches = [...progressBuffer.matchAll(/(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\/(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\s*\((\d+)%\).*?DL:\s*([\d.]+\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?)(?:\/s)?\s*ETA:\s*([^\]\s]+)/ig)];
+      const match = matches.at(-1);
       if (match) {
         const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);
-        const now = Date.now();
-        lastBytes = current; lastAt = now; lastSpeed = speed;
-        const eta = speed > 0 ? (total - current) / speed : null;
-        onProgress({ current, total, speed, eta, unit: "bytes" });
+        const key = current + ":" + total + ":" + speed;
+        if (key !== lastProgressKey) {
+          lastProgressKey = key;
+          const now = Date.now();
+          lastBytes = current; lastAt = now; lastSpeed = speed;
+          const eta = speed > 0 ? Math.max(0, total - current) / speed : null;
+          onProgress({ current, total, speed, eta, unit: "bytes" });
+        }
       } else if (lastBytes && Date.now() - lastAt > 1000) {
         onProgress({ current: lastBytes, total: 0, speed: lastSpeed, eta: null, unit: "bytes" });
       }

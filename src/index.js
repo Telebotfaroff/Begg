@@ -200,7 +200,7 @@ async function runBatch(ctx, maxItems) {
   const chatId = ctx.chat.id;
   const state = sessions.get(chatId);
   if (!state?.query) return ctx.reply("Search again before starting a batch.");
-  const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\\n\\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
+  const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\n\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
   let batchId = null;
   try {
     const collection = await collectSearchResults(xfeed, state.query, {
@@ -208,9 +208,9 @@ async function runBatch(ctx, maxItems) {
       pageSize: 10,
       onPage: async info => {
         await ctx.api.editMessageText(chatId, status.message_id,
-          "🔎 <b>BEGG · SCANNING RESULTS</b>\\n\\n📄 Pages scanned: <b>" + info.page +
-          "</b>\\n🎞 Videos collected: <b>" + info.collected + "</b>" +
-          (info.reportedTotal ? "\\n📚 Website reports: <b>" + info.reportedTotal + "</b>" : ""),
+          "🔎 <b>BEGG · SCANNING RESULTS</b>\n\n📄 Pages scanned: <b>" + info.page +
+          "</b>\n🎞 Videos collected: <b>" + info.collected + "</b>" +
+          (info.reportedTotal ? "\n📚 Website reports: <b>" + info.reportedTotal + "</b>" : ""),
           { parse_mode: "HTML" }).catch(() => {});
       }
     });
@@ -239,8 +239,8 @@ async function runBatch(ctx, maxItems) {
       try {
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "downloading");
         await ctx.api.editMessageText(chatId, status.message_id,
-          "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\\n\\n🎞 Video <b>" + (index + 1) + "/" + collection.videos.length +
-          "</b>\\n📄 <b>" + title + "</b>\\n\\nPreparing download…",
+          "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + collection.videos.length +
+          "</b>\n📄 <b>" + title + "</b>\n\nPreparing download…",
           { parse_mode: "HTML" }).catch(() => {});
         const details = await xfeed.getVideo(video);
         let lastDownloadUpdate = 0;
@@ -283,9 +283,9 @@ async function runBatch(ctx, maxItems) {
         completed++;
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "completed");
         await ctx.api.editMessageText(chatId, status.message_id,
-          "✅ <b>BEGG · BATCH PROGRESS</b>\\n\\n📄 <b>" + title + "</b>\\n" +
-          "🎞 Video: <b>" + (index + 1) + "/" + collection.videos.length + "</b>\\n" +
-          "✅ Completed: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed + "</b>\\n" +
+          "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
+          "🎞 Video: <b>" + (index + 1) + "/" + collection.videos.length + "</b>\n" +
+          "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
           "⏳ Remaining: <b>" + (collection.videos.length - index - 1) + "</b>",
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {
@@ -293,23 +293,23 @@ async function runBatch(ctx, maxItems) {
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "failed", error.message).catch(() => {});
         console.error("[BEGG] Batch item failed:", video.id, error);
         await ctx.api.editMessageText(chatId, status.message_id,
-          "⚠️ <b>BEGG · VIDEO FAILED</b>\\n\\n📄 <b>" + title + "</b>\\n" +
-          "<code>" + escapeHtml(String(error.message).slice(0, 350)) + "</code>\\n\\n" +
+          "⚠️ <b>BEGG · VIDEO FAILED</b>\n\n📄 <b>" + title + "</b>\n" +
+          "<code>" + escapeHtml(String(error.message).slice(0, 350)) + "</code>\n\n" +
           "Continuing with the next video…",
           { parse_mode: "HTML" }).catch(() => {});
       }
     }
     if (batchId) await store.updateBatch(batchId, "completed");
     await ctx.api.editMessageText(chatId, status.message_id,
-      "🎉 <b>BEGG · BATCH FINISHED</b>\\n\\n📚 Discovered: <b>" + collection.videos.length +
-      "</b>\\n✅ Uploaded: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed +
-      "</b>\\n📄 Pages scanned: <b>" + collection.pagesScanned + "</b>" +
-      (databaseReady ? "\\n💾 Batch saved in PostgreSQL." : "\\n⚠️ PostgreSQL is not configured; batch history is not persistent."),
+      "🎉 <b>BEGG · BATCH FINISHED</b>\n\n📚 Discovered: <b>" + collection.videos.length +
+      "</b>\n✅ Uploaded: <b>" + completed + "</b>\n❌ Failed: <b>" + failed +
+      "</b>\n📄 Pages scanned: <b>" + collection.pagesScanned + "</b>" +
+      (databaseReady ? "\n💾 Batch saved in PostgreSQL." : "\n⚠️ PostgreSQL is not configured; batch history is not persistent."),
       { parse_mode: "HTML" });
   } catch (error) {
     console.error("[BEGG] Batch failed:", error);
     await ctx.api.editMessageText(chatId, status.message_id,
-      "❌ <b>BEGG · BATCH FAILED</b>\\n\\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
+      "❌ <b>BEGG · BATCH FAILED</b>\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
       { parse_mode: "HTML" }).catch(() => {});
   }
 }
@@ -342,6 +342,26 @@ bot.callbackQuery(/^page:/, async ctx => {
   if (next < 0 || next >= state.videos.length) return ctx.answerCallbackQuery({ text: "No more results." });
   await ctx.answerCallbackQuery();
   await showResult(ctx.chat.id, ctx.callbackQuery.message.message_id, next);
+});
+bot.callbackQuery(/^batch:menu$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  const keyboard = new InlineKeyboard()
+    .text("10 videos", "batch:run:10").text("25 videos", "batch:run:25").row()
+    .text("50 videos", "batch:run:50").text("100 videos", "batch:run:100").row()
+    .text("Cancel", "batch:cancel");
+  await ctx.api.editMessageReplyMarkup(ctx.chat.id, ctx.callbackQuery.message.message_id, { reply_markup: keyboard });
+});
+bot.callbackQuery(/^batch:run:(10|25|50|100)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery({ text: "Batch collection started." });
+  await runBatch(ctx, Number(ctx.callbackQuery.data.split(":")[2]));
+});
+bot.callbackQuery(/^batch:cancel$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery({ text: "Cancelled." });
+  const state = sessions.get(ctx.chat.id);
+  if (state?.videos?.length) await showResult(ctx.chat.id, ctx.callbackQuery.message.message_id, state.index || 0);
 });
 bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });

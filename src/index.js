@@ -251,7 +251,7 @@ async function runBatch(ctx, maxItems) {
       try {
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "downloading");
         await ctx.api.editMessageText(chatId, status.message_id,
-          "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + collection.videos.length +
+          "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
           "</b>\n📄 <b>" + title + "</b>\n\nPreparing download…",
           { parse_mode: "HTML" }).catch(() => {});
         const details = await xfeed.getVideo(video);
@@ -265,7 +265,7 @@ async function runBatch(ctx, maxItems) {
             phase: "download", filename: String(details.title || video.title).slice(0, 100),
             current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated,
             speed: progress.speed || 0, eta: progress.eta,
-            elapsed: (now - downloadStarted) / 1000, status: "Batch " + (index + 1) + "/" + collection.videos.length,
+            elapsed: (now - downloadStarted) / 1000, status: "Batch " + (index + 1) + "/" + selectedVideos.length,
             detail: "Source: Xfeed · Sequential batch processing"
           }), { parse_mode: "HTML" }).catch(() => {});
         });
@@ -296,7 +296,7 @@ async function runBatch(ctx, maxItems) {
         if (batchId) await store.updateJob(batchId, "xfeed", video.id, "completed");
         await ctx.api.editMessageText(chatId, status.message_id,
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
-          "🎞 Video: <b>" + (index + 1) + "/" + collection.videos.length + "</b>\n" +
+          "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
           "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
           "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>",
           { parse_mode: "HTML" }).catch(() => {});
@@ -314,6 +314,7 @@ async function runBatch(ctx, maxItems) {
     if (batchId) await store.updateBatch(batchId, "completed");
     await ctx.api.editMessageText(chatId, status.message_id,
       "🎉 <b>BEGG · BATCH FINISHED</b>\n\n📚 Discovered: <b>" + collection.videos.length +
+      "</b>\n⏭ Skipped duplicates: <b>" + skippedDuplicates + "</b>\n📥 Selected: <b>" + selectedVideos.length +
       "</b>\n✅ Uploaded: <b>" + completed + "</b>\n❌ Failed: <b>" + failed +
       "</b>\n📄 Pages scanned: <b>" + collection.pagesScanned + "</b>" +
       (databaseReady ? "\n💾 Batch saved in PostgreSQL." : "\n⚠️ PostgreSQL is not configured; batch history is not persistent."),

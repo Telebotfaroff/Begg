@@ -200,7 +200,7 @@ async function fetchThumbnail(video) {
 async function resolveFileNextPostMetadata(details = {}, result = {}) {
   const metadata = { ...details };
   const sourceUrl = String(details.url || details.sourceUrl || "");
-  if ((!metadata.title || !metadata.thumbnail) && /^https?:\/\//i.test(sourceUrl)) {
+  if (sourceUrl && /^https?:\/\//i.test(sourceUrl)) {
     try {
       const response = await fetch(sourceUrl, {
         headers: {
@@ -216,10 +216,10 @@ async function resolveFileNextPostMetadata(details = {}, result = {}) {
         metadata.title ||= $('meta[property="og:title"]').attr("content") ||
           $('meta[name="twitter:title"]').attr("content") || $("h1").first().text().trim() ||
           $("title").first().text().trim();
-        metadata.thumbnail ||= $('meta[property="og:image"]').attr("content") ||
+        metadata.pageThumbnail = $('meta[property="og:image"]').attr("content") ||
           $('meta[name="twitter:image"]').attr("content") || $("video").attr("poster") || "";
-        if (metadata.thumbnail) {
-          try { metadata.thumbnail = new URL(metadata.thumbnail, response.url || sourceUrl).href; } catch {}
+        if (metadata.pageThumbnail) {
+          try { metadata.pageThumbnail = new URL(metadata.pageThumbnail, response.url || sourceUrl).href; } catch {}
         }
       }
     } catch (error) {
@@ -240,7 +240,10 @@ async function postFileNextLink(target, details = {}, result = {}) {
     (metadata.duration ? "\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
     (metadata.sourceKey ? "\n🌐 " + escapeHtml(String(metadata.sourceKey)) : "") +
     '\n\n🔗 <a href="' + escapeHtml(url) + '">Open FileNext video</a>';
-  const thumb = await fetchThumbnail(metadata);
+  let thumb = await fetchThumbnail(metadata);
+  if (!thumb && metadata.pageThumbnail && metadata.pageThumbnail !== metadata.thumbnail) {
+    thumb = await fetchThumbnail({ ...metadata, thumbnail: metadata.pageThumbnail });
+  }
   if (thumb) {
     try {
       await bot.api.sendPhoto(target, new InputFile(thumb.buffer, thumb.filename), {

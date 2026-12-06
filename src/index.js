@@ -539,7 +539,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and choose where they are uploaded.\n\n📤 Current upload destination: <b>" + destinationLabel(destinationFor(ctx.chat.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
+  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and choose where they are uploaded.\n\n📤 Current upload destination: <b>" + destinationLabel(destinationFor(ctx.chat.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination and <code>/channels</code> to configure separate upload channels.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
 });
 function sourceKeyboard() {
   return new InlineKeyboard()
@@ -562,6 +562,31 @@ bot.command("destination", async ctx => {
   const current = destinationFor(ctx.chat.id);
   await ctx.reply("📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
 });
+async function verifyWritableChannel(input) {
+  if (!botUserId) throw new Error("Bot identity is not ready yet. Try again in a moment.");
+  const chat = await bot.api.getChat(input);
+  if (chat.type !== "channel") throw new Error("That is not a Telegram channel. Send its numeric channel ID or @username.");
+  const member = await bot.api.getChatMember(chat.id, botUserId);
+  if (member.status !== "administrator" && member.status !== "creator") {
+    throw new Error("Make BEGG an administrator of that channel first, then try again.");
+  }
+  if (member.status === "administrator" && member.can_post_messages === false) {
+    throw new Error("BEGG is an administrator but does not have permission to post messages in that channel.");
+  }
+  return String(chat.id);
+}
+bot.command("channels", async ctx => {
+  if (!isAllowed(ctx)) return;
+  const config = await getChannelConfig(ctx.from.id);
+  const persistence = databaseReady ? "Saved settings persist in PostgreSQL." : "No PostgreSQL: changes last only until this runtime stops. Set the channel IDs in Colab Secrets to keep them across restarts.";
+  await ctx.reply(
+    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
+    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext) +
+    "\n\n" + persistence +
+    "\n\nAdd BEGG as an administrator in both channels before configuring them.",
+    { parse_mode: "HTML", reply_markup: channelsKeyboard() }
+  );
+});
 bot.command("settings", async ctx => {
   if (!isAllowed(ctx)) return;
   const current = destinationFor(ctx.chat.id);
@@ -573,6 +598,26 @@ bot.command("source", async ctx => {
   await ctx.reply("🌐 <b>Select your default search source</b>", {
     parse_mode: "HTML", reply_markup: sourceKeyboard()
   });
+});
+bot.callbackQuery(/^channel:set:(telegram|filenext)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const kind = ctx.callbackQuery.data.split(":")[2];
+  pendingChannelSetup.set(String(ctx.from.id), kind);
+  await ctx.answerCallbackQuery();
+  await ctx.reply(kind === "telegram"
+    ? "🎬 Send the Telegram channel ID or @username where BEGG should upload the actual video files. Make BEGG an administrator first. Send /cancel to stop."
+    : "🔗 Send the Telegram channel ID or @username where BEGG should post FileNext share links. Make BEGG an administrator first. Send /cancel to stop.");
+});
+bot.callbackQuery(/^channel:clear:(telegram|filenext)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const kind = ctx.callbackQuery.data.split(":")[2];
+  await saveChannelConfig(ctx.from.id, kind, "");
+  await ctx.answerCallbackQuery({ text: "Channel cleared." });
+  const config = await getChannelConfig(ctx.from.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
+    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext),
+    { parse_mode: "HTML", reply_markup: channelsKeyboard() });
 });
 bot.callbackQuery(/^settings:destination$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
@@ -593,10 +638,31 @@ bot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\nYou can also send a supported listing URL directly.\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\n/channels — configure separate Telegram video and FileNext link channels\nYou can also send a supported listing URL directly.\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
-  if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
+  if (!isAllowed(ctx)) return;
+  const pendingChannel = pendingChannelSetup.get(String(ctx.from.id));
+  if (pendingChannel) {
+    if (ctx.message.text.trim() === "/cancel") {
+      pendingChannelSetup.delete(String(ctx.from.id));
+      return ctx.reply("Channel setup cancelled.");
+    }
+    pendingChannelSetup.delete(String(ctx.from.id));
+    try {
+      const channelId = await verifyWritableChannel(ctx.message.text.trim());
+      await saveChannelConfig(ctx.from.id, pendingChannel, channelId);
+      const label = pendingChannel === "telegram" ? "Telegram video channel" : "FileNext link channel";
+      await ctx.reply("✅ <b>" + label + " configured</b>\n\nChannel: <code>" + escapeHtml(channelId) + "</code>\n\nBEGG verified that it is an administrator and can post there." +
+        (databaseReady ? "\n💾 Saved in PostgreSQL." : "\n⚠️ This setting is in memory only. Add the matching channel ID to Colab Secrets to preserve it across runtime restarts."),
+        { parse_mode: "HTML", reply_markup: channelsKeyboard() });
+    } catch (error) {
+      await ctx.reply("❌ Could not configure that channel: " + escapeHtml(error.message) + "\n\nTry again with a channel ID or @username, or send /cancel.");
+      pendingChannelSetup.set(String(ctx.from.id), pendingChannel);
+    }
+    return;
+  }
+  if (ctx.message.text.startsWith("/")) return;
   if (pendingSearch.has(ctx.chat.id)) {
     pendingSearch.delete(ctx.chat.id);
     return runSearch(ctx, ctx.message.text);
@@ -691,6 +757,7 @@ try {
   await uploader.start();
   console.log("[BEGG] Initializing Telegram Bot API polling…");
   const me = await bot.api.getMe();
+  botUserId = me.id;
   console.log("[BEGG] Bot authenticated: @" + me.username + " (ID " + me.id + ")");
   console.log("[BEGG] Long polling started. Send /start to the bot.");
   await bot.start({

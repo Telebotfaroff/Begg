@@ -19,7 +19,7 @@ const result = spawnSync("ffmpeg", [
   "-bsf:a", "aac_adtstoasc", output
 ], { encoding: "utf8", timeout: 120000 });
 if (result.status !== 0) {
-  const safe = String(result.stderr || result.error?.message || "ffmpeg failed").replace(/https?:\\/\\/\\S+/g, "<redacted-url>");
+  const safe = String(result.stderr || result.error?.message || "ffmpeg failed").replace(details.hlsUrl, "<redacted-url>");
   throw new Error("Xfeed HLS download failed: " + safe.slice(-2500));
 }
 const size = statSync(output).size;

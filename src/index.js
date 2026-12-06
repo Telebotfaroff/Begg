@@ -512,7 +512,6 @@ bot.callbackQuery(/^batch:run:(10|25|50|100)$/, async ctx => {
 bot.callbackQuery(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const [, count, destination] = ctx.callbackQuery.data.match(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/);
-  await ctx.answerCallbackQuery({ text: "Batch started: " + destination });
   await runBatch(ctx, Number(count), destination);
 });
 bot.callbackQuery(/^batch:cancel$/, async ctx => {
@@ -534,7 +533,6 @@ bot.callbackQuery(/^download:\d+$/, async ctx => {
 bot.callbackQuery(/^dest:(telegram|filenext|both):\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const [, destination, index] = ctx.callbackQuery.data.match(/^dest:(telegram|filenext|both):(\d+)$/);
-  await ctx.answerCallbackQuery({ text: "Download queued · " + destination });
   await startDownload(ctx, Number(index), destination);
 });
 bot.catch(error => console.error("Telegram update error:", error));

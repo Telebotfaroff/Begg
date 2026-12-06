@@ -36,7 +36,7 @@ function cardVideos(html, pageUrl) {
     seen.add(url);
     const durationText = card.find(".wp-vmeta span, .duration, .time").map((__, el) => $(el).text().trim()).get()
       .find(value => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value)) || "";
-    const thumbnail = image.attr("data-src") || image.attr("data-lazy-src") || image.attr("data-original") || image.attr("data-webp") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\\s+/)[0] || "";
+    const thumbnail = image.attr("data-src") || image.attr("data-lazy-src") || image.attr("data-original") || image.attr("data-webp") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\s+/)[0] || "";
     videos.push({ id: url.match(/\/video\/([^/?#]+)/)?.[1] || url, url, title,
       duration: durationText, durationSeconds: parseDuration(durationText),
       thumbnail: thumbnail ? new URL(thumbnail, pageUrl).href : "" });

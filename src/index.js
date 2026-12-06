@@ -27,11 +27,23 @@ const sessions = new Map();
 const selectedSources = new Map();
 const selectedDestinations = new Map();
 const channelConfigs = new Map();
+const OWNER_ID = "7367490186";
 const pendingChannelSetup = new Map();
 let botUserId = null;
-const defaultDestination = process.env.DEFAULT_UPLOAD_DESTINATION || "telegram";
 const validDestinations = new Set(["telegram", "filenext", "both"]);
-function destinationFor(chatId) { return selectedDestinations.get(chatId) || defaultDestination; }
+const configuredDestination = String(process.env.DEFAULT_UPLOAD_DESTINATION || "telegram").toLowerCase();
+const defaultDestination = validDestinations.has(configuredDestination) ? configuredDestination : "telegram";
+async function destinationFor(userId) {
+  const key = String(userId);
+  if (selectedDestinations.has(key)) return selectedDestinations.get(key);
+  let destination = defaultDestination;
+  if (databaseReady) {
+    const saved = await store.getUserSettings(key);
+    if (validDestinations.has(saved.default_destination)) destination = saved.default_destination;
+  }
+  selectedDestinations.set(key, destination);
+  return destination;
+}
 function destinationLabel(value) { return value === "filenext" ? "FileNext" : value === "both" ? "Both" : "Telegram"; }
 function destinationSettingsKeyboard(current) {
   return new InlineKeyboard()
@@ -54,11 +66,10 @@ function providerForUrl(value) {
 }
 const storage = process.env.DOWNLOAD_DIR || "/content/begg-storage";
 const resultLimit = Math.max(1, Math.min(10, Number(process.env.SEARCH_RESULT_LIMIT || 10)));
-const allowedUsers = new Set((process.env.ALLOWED_USERS || "").split(",").map(v => v.trim()).filter(Boolean));
-mkdirSync(storage, { recursive: true });
-
-if (!allowedUsers.size) throw new Error("ALLOWED_USERS must contain your Telegram user ID. BEGG is private by default.");
+const allowedUsers = new Set([OWNER_ID, ...(process.env.ALLOWED_USERS || "").split(",").map(v => v.trim()).filter(Boolean)]);
+const isOwner = ctx => String(ctx.from?.id || "") === OWNER_ID;
 const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
+mkdirSync(storage, { recursive: true });
 async function getChannelConfig(userId) {
   const key = String(userId);
   if (channelConfigs.has(key)) return channelConfigs.get(key);
@@ -306,8 +317,9 @@ async function runSearch(ctx, query) {
   }
 }
 
-async function startDownload(ctx, index, destination = "telegram") {
+async function startDownload(ctx, index, destination = null) {
   const chatId = ctx.chat.id;
+  destination = destination || await destinationFor(ctx.from.id);
   const video = sessions.get(chatId)?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
@@ -413,8 +425,9 @@ async function startDownload(ctx, index, destination = "telegram") {
 }
 
 
-async function runBatch(ctx, maxItems, destination = "telegram") {
+async function runBatch(ctx, maxItems, destination = null) {
   const chatId = ctx.chat.id;
+  destination = destination || await destinationFor(ctx.from.id);
   const state = sessions.get(chatId);
   if (!state?.query) return ctx.reply("Search again before starting a batch.");
   const channels = await getChannelConfig(ctx.from.id);
@@ -553,7 +566,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and choose where they are uploaded.\n\n📤 Current upload destination: <b>" + destinationLabel(destinationFor(ctx.chat.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination and <code>/channels</code> to configure separate upload channels.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
+  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and use your saved upload destination.\n\n📤 Current upload destination: <b>" + destinationLabel(await destinationFor(ctx.from.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination and <code>/channels</code> to configure separate upload channels.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
 });
 function sourceKeyboard() {
   return new InlineKeyboard()
@@ -573,7 +586,7 @@ bot.command("search", async ctx => {
 });
 bot.command("destination", async ctx => {
   if (!isAllowed(ctx)) return;
-  const current = destinationFor(ctx.chat.id);
+  const current = await destinationFor(ctx.from.id);
   await ctx.reply("📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
 });
 async function verifyWritableChannel(input) {
@@ -603,7 +616,7 @@ bot.command("channels", async ctx => {
 });
 bot.command("settings", async ctx => {
   if (!isAllowed(ctx)) return;
-  const current = destinationFor(ctx.chat.id);
+  const current = await destinationFor(ctx.from.id);
   await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Change upload destination", "settings:destination") });
 });
 bot.command("source", async ctx => {
@@ -636,7 +649,7 @@ bot.callbackQuery(/^channel:clear:(telegram|filenext)$/, async ctx => {
 bot.callbackQuery(/^settings:destination$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
-  const current = destinationFor(ctx.chat.id);
+  const current = await destinationFor(ctx.from.id);
   await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
     "📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose your preferred destination:",
     { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
@@ -644,15 +657,39 @@ bot.callbackQuery(/^settings:destination$/, async ctx => {
 bot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const destination = ctx.callbackQuery.data.split(":")[1];
-  selectedDestinations.set(ctx.chat.id, destination);
+  selectedDestinations.set(String(ctx.from.id), destination);
+  if (databaseReady) await store.setUserSetting(ctx.from.id, "default_destination", destination);
   await ctx.answerCallbackQuery({ text: "Default set to " + destinationLabel(destination) });
   await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
     "✅ <b>Upload destination updated</b>\n\nDefault destination: <b>" + destinationLabel(destination) + "</b>\n\nNew downloads and batches will use this destination unless you choose another.",
     { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });
 });
+bot.command("allow", async ctx => {
+  if (!isOwner(ctx)) return ctx.reply("Owner only.");
+  const userId = String(ctx.match || "").trim();
+  if (!/^\d{5,20}$/.test(userId)) return ctx.reply("Usage: /allow TELEGRAM_USER_ID");
+  if (userId === OWNER_ID) return ctx.reply("Owner access is permanent.");
+  allowedUsers.add(userId);
+  if (databaseReady) await store.setAllowedUser(userId, true, OWNER_ID);
+  await ctx.reply("✅ User <code>" + userId + "</code> is now allowed." + (databaseReady ? "\n💾 Access saved in PostgreSQL." : "\n⚠️ Without PostgreSQL, this grant lasts only for this runtime."));
+});
+bot.command("deny", async ctx => {
+  if (!isOwner(ctx)) return ctx.reply("Owner only.");
+  const userId = String(ctx.match || "").trim();
+  if (!/^\d{5,20}$/.test(userId)) return ctx.reply("Usage: /deny TELEGRAM_USER_ID");
+  if (userId === OWNER_ID) return ctx.reply("The owner cannot be removed.");
+  allowedUsers.delete(userId);
+  if (databaseReady) await store.setAllowedUser(userId, false, OWNER_ID);
+  await ctx.reply("⛔ User <code>" + userId + "</code> has been denied." + (databaseReady ? "\n💾 Access change saved in PostgreSQL." : "\n⚠️ Without PostgreSQL, this change lasts only for this runtime."));
+});
+bot.command("users", async ctx => {
+  if (!isOwner(ctx)) return ctx.reply("Owner only.");
+  const users = [...allowedUsers].sort();
+  await ctx.reply("👥 <b>BEGG allowed users</b>\n\n" + users.map(id => "• <code>" + id + "</code>" + (id === OWNER_ID ? " — owner" : "")).join("\n") + "\n\n" + (databaseReady ? "Access list is persisted in PostgreSQL." : "Access list is in memory; configure DATABASE_URL for persistence."), { parse_mode: "HTML" });
+});
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\n/channels — configure separate Telegram video and FileNext link channels\nYou can also send a supported listing URL directly.\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\n/channels — configure separate Telegram video and FileNext link channels\n/allow ID — owner: grant access\n/deny ID — owner: revoke access\n/users — owner: list allowed users\nYou can also send a supported listing URL directly.\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -716,18 +753,7 @@ bot.callbackQuery(/^batch:run:(10|25|50|100)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const count = Number(ctx.callbackQuery.data.split(":")[2]);
   await ctx.answerCallbackQuery();
-  const preferred = destinationFor(ctx.chat.id);
-  const keyboard = new InlineKeyboard()
-    .text("⭐ Use default (" + destinationLabel(preferred) + ")", "batch:dest:" + count + ":" + preferred).row()
-    .text("📨 Telegram", "batch:dest:" + count + ":telegram").row()
-    .text("☁️ FileNext", "batch:dest:" + count + ":filenext").row()
-    .text("🔁 Both", "batch:dest:" + count + ":both");
-  await ctx.api.editMessageReplyMarkup(ctx.chat.id, ctx.callbackQuery.message.message_id, { reply_markup: keyboard });
-});
-bot.callbackQuery(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/, async ctx => {
-  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  const [, count, destination] = ctx.callbackQuery.data.match(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/);
-  await runBatch(ctx, Number(count), destination);
+  await runBatch(ctx, count);
 });
 bot.callbackQuery(/^batch:cancel$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
@@ -738,19 +764,8 @@ bot.callbackQuery(/^batch:cancel$/, async ctx => {
 bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const index = Number(ctx.callbackQuery.data.split(":")[1]);
-  await ctx.answerCallbackQuery({ text: "Choose upload destination." });
-  const preferred = destinationFor(ctx.chat.id);
-  const keyboard = new InlineKeyboard()
-    .text("⭐ Use default (" + destinationLabel(preferred) + ")", "dest:" + preferred + ":" + index).row()
-    .text("📨 Telegram", "dest:telegram:" + index).row()
-    .text("☁️ FileNext", "dest:filenext:" + index).row()
-    .text("🔁 Both", "dest:both:" + index);
-  await ctx.reply("📤 <b>Where should BEGG upload this video?</b>", { parse_mode: "HTML", reply_markup: keyboard });
-});
-bot.callbackQuery(/^dest:(telegram|filenext|both):\d+$/, async ctx => {
-  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  const [, destination, index] = ctx.callbackQuery.data.match(/^dest:(telegram|filenext|both):(\d+)$/);
-  await startDownload(ctx, Number(index), destination);
+  await ctx.answerCallbackQuery({ text: "Using saved default: " + destinationLabel(await destinationFor(ctx.from.id)) });
+  await startDownload(ctx, index);
 });
 bot.catch(error => console.error("Telegram update error:", error));
 process.once("SIGINT", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });
@@ -759,12 +774,17 @@ process.once("SIGTERM", () => { uploader.stop(); bot.stop(); store.close().catch
 console.log("BEGG starting…");
 console.log("[BEGG] Runtime: Node.js " + process.version);
 console.log("[BEGG] Storage: " + storage);
+console.log("[BEGG] Owner Telegram ID: " + OWNER_ID);
 console.log("[BEGG] Concurrent download workers: " + downloadConcurrency);
 console.log("[BEGG] Initializing Telegram MTProto uploader…");
 try {
   if (store.enabled) {
     await store.initialize();
     databaseReady = true;
+    for (const entry of await store.getAllowedUsers()) {
+      if (entry.is_allowed) allowedUsers.add(entry.user_id);
+      else if (entry.user_id !== OWNER_ID) allowedUsers.delete(entry.user_id);
+    }
   } else {
     console.warn("[BEGG] DATABASE_URL is not set; PostgreSQL persistence is disabled.");
   }

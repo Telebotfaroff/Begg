@@ -102,7 +102,11 @@ export class WatchPornProvider {
     if (!response.ok) throw new Error("WatchPorn video page returned HTTP " + response.status);
     const parsed = parseVideoPage(await response.text(), url);
     return { ...video, ...parsed, directUrl: parsed.hdUrl || parsed.videoUrl, hlsUrl: "",
-      durationSeconds: parsed.duration, referer: url, httpHeaders: parsed.headers };
+      durationSeconds: parsed.duration, referer: url,
+      // Use the same direct MP4 + range-aware aria2 path as the known-good source branches.
+      // Keep Referer separate; the downloader adds it exactly once for each HTTP client.
+      httpHeaders: { "User-Agent": headers["user-agent"], "Accept": headers.accept },
+      downloadStrategy: "aria2" };
   }
 }
 export const watchPorn = new WatchPornProvider();

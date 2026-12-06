@@ -2,7 +2,7 @@
 
 A private, Telegram-first video search and collection bot. Node.js (grammY) manages the bot and queues; WZGram handles MTProto delivery.
 
-[Open BEGG in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/telegram/BEGG_Colab.ipynb)
+🚀 **[Open BEGG Telegram Bot in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/telegram/BEGG_Colab.ipynb)**
 
 ## Current features
 
@@ -19,7 +19,7 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 ## Batch collection
 
-Search with `/search keyword` for Xfeed, `/search justporn: keyword` for JustPorn, or `/search watchporn: keyword` for WatchPorn. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+Use `/search` to open the interactive website selector (Xfeed, JustPorn or WatchPorn), then send your keyword. `/source` changes your default source. You can also use `/search keyword` with the currently selected source. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
 
@@ -57,7 +57,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 
 ## Google Colab
 
-Open the branch-specific notebook above. Add `BOT_TOKEN`, `API_ID`, `API_HASH` and (recommended) `DATABASE_URL` in Colab Secrets, and enable notebook access for them. Run the cells from top to bottom.
+Open the branch-specific notebook using the Colab link at the top of this README. Add `BOT_TOKEN`, `API_ID` and `API_HASH` in Colab Secrets, and enable notebook access for them. `DATABASE_URL` is optional; add it if you want persistent batch history. Run the cells from top to bottom and enter your Telegram numeric user ID when prompted.
 
 The notebook installs Node.js dependencies, yt-dlp, FFmpeg, aria2 and the pinned WZGram worker requirements. It checks out the `telegram` branch.
 

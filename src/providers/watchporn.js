@@ -36,7 +36,7 @@ function cardVideos(html, pageUrl) {
     seen.add(url);
     const durationText = card.find(".wp-vmeta span, .duration, .time").map((__, el) => $(el).text().trim()).get()
       .find(value => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value)) || "";
-    const thumbnail = image.attr("data-src") || image.attr("data-lazy-src") || image.attr("src") || "";
+    const thumbnail = image.attr("data-src") || image.attr("data-lazy-src") || image.attr("data-original") || image.attr("data-webp") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\\s+/)[0] || "";
     videos.push({ id: url.match(/\/video\/([^/?#]+)/)?.[1] || url, url, title,
       duration: durationText, durationSeconds: parseDuration(durationText),
       thumbnail: thumbnail ? new URL(thumbnail, pageUrl).href : "" });
@@ -52,7 +52,7 @@ export function parseVideoPage(html, input) {
   const url = normalizeUrl(input), $ = cheerio.load(html);
   const title = $(".wp-vi__title").first().text().trim() || $('meta[property="og:title"]').attr("content") || $("title").text().trim();
   const description = $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
-  const thumbnail = $('meta[property="og:image"]').attr("content") || $('meta[name="twitter:image"]').attr("content") || "";
+  const thumbnail = $('meta[property="og:image"]').attr("content") || $('meta[name="twitter:image"]').attr("content") || $("video").attr("poster") || "";
   const meta = $(".wp-vmeta span").map((_, el) => $(el).text().trim()).get();
   const durationText = meta.find(x => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(x)) || "";
   const views = meta.find(x => /views?/i.test(x)) || "";
@@ -101,7 +101,7 @@ export class WatchPornProvider {
     const response = await fetch(url, { headers, redirect: "follow", signal: AbortSignal.timeout(45000) });
     if (!response.ok) throw new Error("WatchPorn video page returned HTTP " + response.status);
     const parsed = parseVideoPage(await response.text(), url);
-    return { ...video, ...parsed, directUrl: parsed.hdUrl || parsed.videoUrl, hlsUrl: "",
+    return { ...video, ...parsed, thumbnail: parsed.thumbnail || video.thumbnail || "", directUrl: parsed.hdUrl || parsed.videoUrl, hlsUrl: "",
       durationSeconds: parsed.duration, referer: url,
       // Use the same direct MP4 + range-aware aria2 path as the known-good source branches.
       // Keep Referer separate; the downloader adds it exactly once for each HTTP client.

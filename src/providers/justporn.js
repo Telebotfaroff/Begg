@@ -64,7 +64,7 @@ function parseCards(html, limit = 50) {
     seen.add(id);
     const card = link.closest(".thumb"), image = card.find("img").first();
     const duration = card.find(".item-bottom .time, .time").first().text().trim();
-    const thumbnail = image.attr("data-webp") || image.attr("data-original") || image.attr("data-lazy-src") || image.attr("data-src") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\\s+/)[0] || "";
+    const thumbnail = image.attr("data-webp") || image.attr("data-original") || image.attr("data-lazy-src") || image.attr("data-src") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\s+/)[0] || "";
     videos.push({
       id, url: absolute(href),
       title: link.attr("title") || card.find(".title").first().text().trim() || image.attr("alt") || "Untitled video",

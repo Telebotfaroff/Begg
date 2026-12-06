@@ -68,6 +68,7 @@ export function parseVideoPage(html, input) {
     quality: hdUrl ? "1080p / 720p" : "720p", headers: { ...headers, referer: url } };
 }
 export class WatchPornProvider {
+  constructor() { this.pageCursors = new Map(); }
   async search(query, page = 1, limit = 10) {
     const url = new URL(BASE_URL);
     url.searchParams.set("q", String(query || "").trim());
@@ -80,13 +81,20 @@ export class WatchPornProvider {
   async collectPage(pageUrl, page = 1, limit = 10) {
     const base = normalizeUrl(pageUrl), parsed = new URL(base);
     if (/\/video\//i.test(parsed.pathname)) throw new Error("Send a WatchPorn category, model or listing page URL, not an individual video URL.");
-    if (page > 1) parsed.searchParams.set("page", String(page));
-    const response = await fetch(parsed, { headers, signal: AbortSignal.timeout(30000) });
+    const keyUrl = new URL(base);
+    keyUrl.searchParams.delete("page");
+    const key = keyUrl.href;
+    const target = page > 1 ? (this.pageCursors.get(key)?.get(page) || (() => {
+      const fallback = new URL(key); fallback.searchParams.set("page", String(page)); return fallback.href;
+    })()) : base;
+    const response = await fetch(target, { headers, signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error("WatchPorn collection returned HTTP " + response.status);
     const html = await response.text(), $ = cheerio.load(html);
-    const videos = cardVideos(html, parsed.href).slice(0, limit);
-    const nextUrl = pagination($, parsed.href);
-    return { page, total: null, videos, hasNext: !!nextUrl || videos.length > 0, nextUrl, sourceUrl: parsed.href };
+    const videos = cardVideos(html, target).slice(0, limit);
+    const nextUrl = pagination($, target);
+    if (!this.pageCursors.has(key)) this.pageCursors.set(key, new Map());
+    if (nextUrl) this.pageCursors.get(key).set(page + 1, nextUrl);
+    return { page, total: null, videos, hasNext: !!nextUrl || videos.length > 0, nextUrl, sourceUrl: target };
   }
   async getVideo(video) {
     const url = normalizeUrl(video.url);

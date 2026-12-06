@@ -116,6 +116,20 @@ export class PostgresStore {
     }
   }
 
+  async filterNotCompleted(sourceKey, videos) {
+    if (!this.pool || !videos.length) return videos;
+    const ids = videos.map(video => String(video.id)).filter(Boolean);
+    if (!ids.length) return videos;
+    const result = await this.pool.query(
+      `SELECT DISTINCT v.source_video_id FROM begg_videos v
+       JOIN begg_jobs j ON j.video_id=v.id
+       WHERE v.source_key=$1 AND v.source_video_id=ANY($2::text[]) AND j.status='completed'`,
+      [sourceKey, ids]
+    );
+    const completed = new Set(result.rows.map(row => row.source_video_id));
+    return videos.filter(video => !completed.has(String(video.id)));
+  }
+
   async updateJob(batchId, sourceKey, sourceVideoId, status, error = null) {
     if (!this.pool) return;
     await this.pool.query(

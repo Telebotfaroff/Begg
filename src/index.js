@@ -298,6 +298,7 @@ async function startDownload(ctx, index, destination = "telegram") {
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
   const title = escapeHtml(String(video.title).slice(0, 180));
+  const channels = await getChannelConfig(ctx.from.id);
   const status = await ctx.reply(
     "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
     { parse_mode: "HTML" }
@@ -310,7 +311,6 @@ async function startDownload(ctx, index, destination = "telegram") {
       { parse_mode: "HTML" });
     const details = await sessions.get(chatId).provider.getVideo(video);
     details.sourceKey = sessions.get(chatId)?.sourceKey || "website";
-    const channels = await getChannelConfig(ctx.from.id);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
@@ -349,7 +349,7 @@ async function startDownload(ctx, index, destination = "telegram") {
         const uploadStarted = Date.now();
         let lastUpdate = 0, lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
-          destination, chatId, file, details, channels, channels,
+          destination, chatId, file, details, channels,
           onStatus: async (target, current, total) => {
             const now = Date.now();
             if (typeof current === "number" && now - lastUpdate < 4000 && current < total) return;
@@ -481,7 +481,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
         const uploadStarted = Date.now();
         let lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
-          destination, chatId, file, details,
+          destination, chatId, file, details, channels,
           onStatus: async (target, current, total) => {
             const now = Date.now();
             if (typeof current === "number" && now - lastUploadUpdate < 4000 && current < total) return;

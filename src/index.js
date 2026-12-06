@@ -211,14 +211,32 @@ async function startDownload(ctx, index, options = {}) {
 
         const uploadFinishedAt = Date.now();
         unlinkSync(file.path);
-        await statusEditor.editMessageText(chatId, status.message_id,
-          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
-          "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
-          "\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
-          "\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
-          "\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
-          "\n\n🧹 <b>Colab storage:</b> Temporary file removed",
-          { parse_mode: "HTML" });
+        const completionMessage =
+          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\\n\\n📄 <b>File:</b> " + escapeHtml(file.filename) +
+          "\\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
+          "\\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
+          "\\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
+          "\\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
+          "\\n\\n🧹 <b>Colab storage:</b> Temporary file removed";
+        console.log("[BEGG] Telegram upload completed; finalizing status notification.");
+        const notificationUpdated = await withTimeout(
+          statusEditor.editMessageText(chatId, status.message_id, completionMessage, { parse_mode: "HTML" }),
+          15000,
+          "Telegram completion status update timed out."
+        ).catch(error => {
+          console.error("[BEGG] Completion status edit timed out or failed:", error.message);
+          return false;
+        });
+        if (!notificationUpdated) {
+          await withTimeout(
+            bot.api.sendMessage(chatId, completionMessage, { parse_mode: "HTML" }),
+            15000,
+            "Telegram completion notification send timed out."
+          );
+          console.log("[BEGG] Sent a separate Telegram delivery-complete notification.");
+        } else {
+          console.log("[BEGG] Telegram delivery-complete status updated.");
+        }
       });
     } catch (error) {
       console.error("Upload failed:", error);

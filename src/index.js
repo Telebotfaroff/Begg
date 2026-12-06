@@ -70,20 +70,25 @@ async function showResult(chatId, messageId, index) {
 }
 
 async function runSearch(ctx, query) {
-  const isPageUrl = /^https?:\\/\\//i.test(query);\n  let selected;\n  try { selected = isPageUrl ? providerForUrl(query) : providers.find(item => item.key === "xfeed"); } catch (error) { return ctx.reply("❌ " + error.message); }\n  const status = await ctx.reply("🔎 Searching " + selected.key + "…");
+  const isPageUrl = /^https?:\/\//i.test(query);
+  let selected;
   try {
-    const isPageUrl = query.startsWith("http://") || query.startsWith("https://");
+    selected = isPageUrl ? providerForUrl(query) : providers.find(item => item.key === "xfeed");
+  } catch (error) { return ctx.reply("❌ " + error.message); }
+  const status = await ctx.reply("🔎 Searching " + selected.key + "…");
+  try {
     const result = isPageUrl
-      ? await xfeed.collectPage(query, 1, resultLimit)
-      : await xfeed.search(query, 1, resultLimit);
-    if (!result.videos.length) {
-      await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
+      ? await selected.provider.collectPage(query, 1, resultLimit)
+      : await selected.provider.search(query, 1, resultLimit);
+    if (!result.videos?.length) {
+      await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword or page URL.");
       return;
     }
     sessions.set(ctx.chat.id, {
       query: result.query || query, mode: isPageUrl ? "page" : "search",
       pageUrl: isPageUrl ? query : null, videos: result.videos,
-      total: result.total || result.videos.length, sourceUrl: result.sourceUrl, index: 0
+      total: result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
+      provider: selected.provider, sourceKey: selected.key
     });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
@@ -237,8 +242,8 @@ async function runBatch(ctx, maxItems) {
       }
     };
     const collection = state.mode === "page"
-      ? await collectPageResults(xfeed, state.pageUrl, collectOptions)
-      : await collectSearchResults(xfeed, state.query, collectOptions);
+      ? await collectPageResults(state.provider, state.pageUrl, collectOptions)
+      : await collectSearchResults(state.provider, state.query, collectOptions);
     if (!collection.videos.length) {
       await ctx.api.editMessageText(chatId, status.message_id, "No videos were found in the selected result pages.");
       return;
@@ -260,7 +265,7 @@ async function runBatch(ctx, maxItems) {
       batchId = await store.createBatch({
         ownerTelegramId: ctx.from.id,
         sourceKey: state.sourceKey,
-        sourceUrl: state.sourceUrl || "https://xfeed.com/",
+        sourceUrl: state.sourceUrl || state.pageUrl || "https://xfeed.com/",
         queryText: state.query,
         mode: "manual",
         videos: selectedVideos
@@ -293,7 +298,7 @@ async function runBatch(ctx, maxItems) {
             detail: "Source: " + state.sourceKey + " · Sequential batch processing"
           }), { parse_mode: "HTML" }).catch(() => {});
         });
-        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "uploading");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading");
         let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
         const uploadStarted = Date.now();
         await uploader.upload({
@@ -317,7 +322,7 @@ async function runBatch(ctx, maxItems) {
         });
         unlinkSync(file.path);
         completed++;
-        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "completed");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "completed");
         await ctx.api.editMessageText(chatId, status.message_id,
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
           "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
@@ -326,7 +331,7 @@ async function runBatch(ctx, maxItems) {
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {
         failed++;
-        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "failed", error.message).catch(() => {});
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "failed", error.message).catch(() => {});
         console.error("[BEGG] Batch item failed:", video.id, error);
         await ctx.api.editMessageText(chatId, status.message_id,
           "⚠️ <b>BEGG · VIDEO FAILED</b>\n\n📄 <b>" + title + "</b>\n" +
@@ -363,7 +368,7 @@ bot.command("search", async ctx => {
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search keyword — search videos\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search keyword — search Xfeed\nSend a JustPorn/WatchPorn/Xfeed listing URL to collect it\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;

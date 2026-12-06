@@ -240,7 +240,7 @@ async function startDownload(ctx, index, destination = "telegram") {
       "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
       "</b>\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
       "\n⏱ <b>Download time:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
-      "\n\n⏳ Waiting for Telegram upload worker…",
+      "\n\n📤 Destination: <b>" + destination.toUpperCase() + "</b>\n\n⏳ Waiting for upload worker…",
       { parse_mode: "HTML" }).catch(() => {});
     return { details, file, startedAt, downloadFinishedAt };
   });
@@ -250,18 +250,6 @@ async function startDownload(ctx, index, destination = "telegram") {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
         let lastUpdate = 0, lastBytes = 0, lastAt = uploadStarted;
-        await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
-          phase: "upload",
-          filename: file.filename,
-          current: 0,
-          total: file.size,
-          speed: 0,
-          eta: null,
-          elapsed: 0,
-          status: "Starting Telegram transfer",
-          detail: "Destination: Telegram · Transport: WZGram MTProto"
-        }), { parse_mode: "HTML" }).catch(() => {});
-
         const delivery = await deliverFile({
           destination, chatId, file, details,
           onStatus: async (target, current, total) => {
@@ -279,7 +267,6 @@ async function startDownload(ctx, index, destination = "telegram") {
         });
 
         const uploadFinishedAt = Date.now();
-        unlinkSync(file.path);
         if (!delivery.failures.length) unlinkSync(file.path);
         const deliveredText = delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n");
         const failedText = delivery.failures.length ? "\n\n⚠️ Failed: " + delivery.failures.map(error => escapeHtml(error.message.slice(0, 220))).join("\n") : "";
@@ -406,13 +393,16 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
           }
         });
         if (!delivery.failures.length) unlinkSync(file.path);
+        if (delivery.failures.length) failed++;
         completed++;
         if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "completed");
         await ctx.api.editMessageText(chatId, status.message_id,
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
           "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
           "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
-          "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>",
+          "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>" +
+          (delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n") || "") +
+          (delivery.failures.length ? "\n⚠️ Partial upload failure: " + escapeHtml(delivery.failures.map(error => error.message).join(" | ").slice(0, 350)) : ""),
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {
         failed++;

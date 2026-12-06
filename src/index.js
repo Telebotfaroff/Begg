@@ -764,7 +764,6 @@ bot.callbackQuery(/^batch:cancel$/, async ctx => {
 bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const index = Number(ctx.callbackQuery.data.split(":")[1]);
-  await ctx.answerCallbackQuery({ text: "Using saved default: " + destinationLabel(await destinationFor(ctx.from.id)) });
   await startDownload(ctx, index);
 });
 bot.catch(error => console.error("Telegram update error:", error));

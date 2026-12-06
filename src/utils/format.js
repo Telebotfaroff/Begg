@@ -69,6 +69,7 @@ export function videoCaption(video, index, total) {
     video.studio ? "🏢 <b>Studio:</b> " + escapeHtml(video.studio) : "",
     video.views ? "👁 " + escapeHtml(video.views) : "",
     video.quality ? "🎞 <b>Quality:</b> " + escapeHtml(video.quality) : "",
+    video.relatedCount ? "🔗 <b>Related videos:</b> " + video.relatedCount + " · use Next to browse" : "",
     video.description ? escapeHtml(String(video.description).replace(/\s+/g, " ").slice(0, 220)) : ""
   ].filter(Boolean);
   return [

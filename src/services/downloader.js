@@ -14,7 +14,7 @@ const parseBytes = value => {
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
-function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
+function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, video = {}) {
   return new Promise((resolve, reject) => {
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
@@ -23,7 +23,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
       "--max-connection-per-server=" + (process.env.DOWNLOAD_CONNECTIONS || "8"),
       "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
-      "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
+      "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",\n      ...Object.entries(video.httpHeaders || {}).map(([key, value]) => "--header=" + key + ": " + value),
       "--header=Referer: " + (video.referer || "https://xfeed.com/"), "--dir=" + directory, "--out=" + filename,
       url
     ];
@@ -53,7 +53,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
   });
 }
 
-function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes) {
+function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", [
       "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
@@ -121,7 +121,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         useAria2 = false;
       }
       if (useAria2) {
-        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress);
+        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video);
       } else {
         const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", ...(video.httpHeaders || {}) } });
         const length = Number(response.headers["content-length"] || 0);
@@ -141,7 +141,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         await pipeline(response.data, meter, createWriteStream(outputPath));
       }
     } else if (video.hlsUrl) {
-      await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes);
+      await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes, video);
     } else throw new Error("No direct MP4 or HLS URL was found for this video.");
     const size = statSync(outputPath).size;
     if (!size) throw new Error("Downloaded file is empty.");
@@ -161,7 +161,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
       "--file-access-retries", "3", "--retry-sleep", "1", "--max-filesize", String(maxBytes),
       "--concurrent-fragments", String(Math.max(1, Math.min(16, Number(process.env.YTDLP_CONCURRENT_FRAGMENTS || 8)))),
-      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      "--remux-video", "mp4", "--merge-output-format", "mp4",
+      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      ...(video.referer ? ["--referer", video.referer] : []),\n      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      "--remux-video", "mp4", "--merge-output-format", "mp4",
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];

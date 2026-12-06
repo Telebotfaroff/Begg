@@ -7,6 +7,7 @@ import { justPorn } from "./providers/justporn.js";
 import { watchPorn } from "./providers/watchporn.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
+import { uploadFileNext } from "./services/filenext.js";
 import { collectSearchResults, collectPageResults } from "./services/collection-engine.js";
 import { PostgresStore } from "./services/postgres-store.js";
 import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
@@ -103,6 +104,40 @@ async function showResult(chatId, messageId, index) {
   await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
+
+async function deliverFile({ destination, chatId, file, details, onStatus }) {
+  const jobs = [];
+  if (destination === "telegram" || destination === "both") {
+    jobs.push((async () => {
+      await onStatus?.("Starting Telegram upload");
+      await uploader.upload({
+        chatId, path: file.path, caption: details.title,
+        duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
+        width: details.width || file.metadata?.width,
+        height: details.height || file.metadata?.height,
+        thumbnail: details.thumbnail,
+        onProgress: (current, total) => onStatus?.("Telegram", current, total || file.size)
+      });
+      return { destination: "Telegram", url: null };
+    })());
+  }
+  if (destination === "filenext" || destination === "both") {
+    jobs.push((async () => {
+      await onStatus?.("Starting FileNext upload");
+      const result = await uploadFileNext(file.path, {
+        name: file.filename,
+        onProgress: (current, total) => onStatus?.("FileNext", current, total || file.size)
+      });
+      return { destination: "FileNext", url: result.share_url, fileId: result.file_id };
+    })());
+  }
+  const settled = await Promise.allSettled(jobs);
+  const successes = settled.filter(item => item.status === "fulfilled").map(item => item.value);
+  const failures = settled.filter(item => item.status === "rejected").map(item => item.reason);
+  if (!successes.length) throw new AggregateError(failures, failures.map(error => error.message).join(" | ") || "All upload destinations failed.");
+  return { successes, failures };
+}
+
 async function runSearch(ctx, query) {
   const isPageUrl = /^https?:\/\//i.test(query);
   const explicitSearch = !isPageUrl ? String(query).match(/^(xfeed|justporn|watchporn)\s*:\s*(.+)$/i) : null;
@@ -161,7 +196,7 @@ async function runSearch(ctx, query) {
   }
 }
 
-async function startDownload(ctx, index) {
+async function startDownload(ctx, index, destination = "telegram") {
   const chatId = ctx.chat.id;
   const video = sessions.get(chatId)?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
@@ -227,46 +262,35 @@ async function startDownload(ctx, index) {
           detail: "Destination: Telegram · Transport: WZGram MTProto"
         }), { parse_mode: "HTML" }).catch(() => {});
 
-        await uploader.upload({
-          chatId,
-          path: file.path,
-          caption: details.title,
-          duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
-          width: details.width || file.metadata?.width,
-          height: details.height || file.metadata?.height,
-          thumbnail: details.thumbnail,
-          onProgress: async (current, total) => {
+        const delivery = await deliverFile({
+          destination, chatId, file, details,
+          onStatus: async (target, current, total) => {
             const now = Date.now();
-            if (now - lastUpdate < 4000 && current < total) return;
-            const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
-            const actualTotal = total || file.size;
-            const message = progressMessage({
-              phase: "upload",
-              filename: file.filename,
-              current,
-              total: actualTotal,
-              speed,
-              eta: speed > 0 ? Math.max(0, actualTotal - current) / speed : null,
-              elapsed: (now - uploadStarted) / 1000,
-              status: "Transferring to Telegram",
-              detail: "WZGram MTProto · Colab temporary storage"
-            });
+            if (typeof current === "number" && now - lastUpdate < 4000 && current < total) return;
+            const message = typeof current === "number" ? progressMessage({
+              phase: "upload", filename: file.filename, current, total,
+              speed: 0, eta: null, elapsed: (now - uploadStarted) / 1000,
+              status: "Uploading to " + target,
+              detail: "Destination: " + target
+            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n📄 " + escapeHtml(file.filename);
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
             lastUpdate = now;
-            lastBytes = current;
-            lastAt = now;
           }
         });
 
         const uploadFinishedAt = Date.now();
         unlinkSync(file.path);
+        if (!delivery.failures.length) unlinkSync(file.path);
+        const deliveredText = delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n");
+        const failedText = delivery.failures.length ? "\n\n⚠️ Failed: " + delivery.failures.map(error => escapeHtml(error.message.slice(0, 220))).join("\n") : "";
         await ctx.api.editMessageText(chatId, status.message_id,
-          "🎉 <b>BEGG · DELIVERY COMPLETE</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
+          "🎉 <b>BEGG · DELIVERY FINISHED</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
           "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
           "\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
-          "\n⬆️ <b>Telegram upload:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
+          "\n⬆️ <b>Upload time:</b> " + formatDuration((uploadFinishedAt - uploadStarted) / 1000) +
           "\n⏱ <b>Total task time:</b> " + formatDuration((uploadFinishedAt - startedAt) / 1000) +
-          "\n\n🧹 <b>Colab storage:</b> Temporary file removed",
+          "\n\n" + deliveredText + failedText +
+          (delivery.failures.length ? "\n\n💾 File retained: <code>" + escapeHtml(file.path) + "</code>" : "\n\n🧹 Temporary file removed"),
           { parse_mode: "HTML" });
       });
     } catch (error) {
@@ -288,7 +312,7 @@ async function startDownload(ctx, index) {
 }
 
 
-async function runBatch(ctx, maxItems) {
+async function runBatch(ctx, maxItems, destination = "telegram") {
   const chatId = ctx.chat.id;
   const state = sessions.get(chatId);
   if (!state?.query) return ctx.reply("Search again before starting a batch.");
@@ -366,26 +390,22 @@ async function runBatch(ctx, maxItems) {
         if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading");
         let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
         const uploadStarted = Date.now();
-        await uploader.upload({
-          chatId, path: file.path, caption: details.title,
-          duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
-          width: details.width || file.metadata?.width,
-          height: details.height || file.metadata?.height,
-          thumbnail: details.thumbnail,
-          onProgress: async (current, total) => {
+        const delivery = await deliverFile({
+          destination, chatId, file, details,
+          onStatus: async (target, current, total) => {
             const now = Date.now();
-            if (now - lastUploadUpdate < 4000 && current < total) return;
-            const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
-            await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
-              phase: "upload", filename: file.filename, current, total: total || file.size,
-              speed, eta: speed > 0 ? Math.max(0, (total || file.size) - current) / speed : null,
-              elapsed: (now - uploadStarted) / 1000, status: "Batch " + (index + 1) + "/" + collection.videos.length,
-              detail: "WZGram MTProto · Sequential batch processing"
-            }), { parse_mode: "HTML" }).catch(() => {});
-            lastUploadUpdate = now; lastBytes = current; lastAt = now;
+            if (typeof current === "number" && now - lastUploadUpdate < 4000 && current < total) return;
+            const message = typeof current === "number" ? progressMessage({
+              phase: "upload", filename: file.filename, current, total,
+              speed: 0, eta: null, elapsed: (now - uploadStarted) / 1000,
+              status: "Batch " + (index + 1) + "/" + selectedVideos.length + " · " + target,
+              detail: "Destination: " + target
+            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n" + escapeHtml(file.filename);
+            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+            lastUploadUpdate = now;
           }
         });
-        unlinkSync(file.path);
+        if (!delivery.failures.length) unlinkSync(file.path);
         completed++;
         if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "completed");
         await ctx.api.editMessageText(chatId, status.message_id,
@@ -491,8 +511,19 @@ bot.callbackQuery(/^batch:menu$/, async ctx => {
 });
 bot.callbackQuery(/^batch:run:(10|25|50|100)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  await ctx.answerCallbackQuery({ text: "Batch collection started." });
-  await runBatch(ctx, Number(ctx.callbackQuery.data.split(":")[2]));
+  const count = Number(ctx.callbackQuery.data.split(":")[2]);
+  await ctx.answerCallbackQuery();
+  const keyboard = new InlineKeyboard()
+    .text("📨 Telegram", "batch:dest:" + count + ":telegram").row()
+    .text("☁️ FileNext", "batch:dest:" + count + ":filenext").row()
+    .text("🔁 Both", "batch:dest:" + count + ":both");
+  await ctx.api.editMessageReplyMarkup(ctx.chat.id, ctx.callbackQuery.message.message_id, { reply_markup: keyboard });
+});
+bot.callbackQuery(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const [, count, destination] = ctx.callbackQuery.data.match(/^batch:dest:(10|25|50|100):(telegram|filenext|both)$/);
+  await ctx.answerCallbackQuery({ text: "Batch started: " + destination });
+  await runBatch(ctx, Number(count), destination);
 });
 bot.callbackQuery(/^batch:cancel$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
@@ -502,7 +533,19 @@ bot.callbackQuery(/^batch:cancel$/, async ctx => {
 });
 bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  await startDownload(ctx, Number(ctx.callbackQuery.data.split(":")[1]));
+  const index = Number(ctx.callbackQuery.data.split(":")[1]);
+  await ctx.answerCallbackQuery({ text: "Choose upload destination." });
+  const keyboard = new InlineKeyboard()
+    .text("📨 Telegram", "dest:telegram:" + index).row()
+    .text("☁️ FileNext", "dest:filenext:" + index).row()
+    .text("🔁 Both", "dest:both:" + index);
+  await ctx.reply("📤 <b>Where should BEGG upload this video?</b>", { parse_mode: "HTML", reply_markup: keyboard });
+});
+bot.callbackQuery(/^dest:(telegram|filenext|both):\d+$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const [, destination, index] = ctx.callbackQuery.data.match(/^dest:(telegram|filenext|both):(\d+)$/);
+  await ctx.answerCallbackQuery({ text: "Download queued · " + destination });
+  await startDownload(ctx, Number(index), destination);
 });
 bot.catch(error => console.error("Telegram update error:", error));
 process.once("SIGINT", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });

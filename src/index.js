@@ -48,6 +48,16 @@ const makeBar = (index, count) => new InlineKeyboard()
   .text("⬇️ Download", "download:" + index).row()
   .text("📥 Download All", "batch:menu");
 
+function isTelegramPhotoUrl(value) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
+
 async function showResult(chatId, messageId, index) {
   const state = sessions.get(chatId);
   if (!state?.videos.length) return;
@@ -56,19 +66,37 @@ async function showResult(chatId, messageId, index) {
   const video = state.videos[nextIndex];
   const caption = videoCaption(video, nextIndex, state.total);
   const reply_markup = makeBar(nextIndex, state.videos.length);
-  if (messageId && video.thumbnail) {
+  const photoUrl = isTelegramPhotoUrl(video.thumbnail) ? video.thumbnail : null;
+
+  if (messageId) {
+    if (photoUrl) {
+      try {
+        await bot.api.editMessageMedia(chatId, messageId,
+          { type: "photo", media: photoUrl, caption, parse_mode: "HTML" },
+          { reply_markup });
+        return;
+      } catch (error) {
+        console.warn("[BEGG] Thumbnail edit failed; falling back to caption:", error.message);
+      }
+    }
     try {
-      await bot.api.editMessageMedia(chatId, messageId, { type: "photo", media: video.thumbnail, caption, parse_mode: "HTML" }, { reply_markup });
+      await bot.api.editMessageCaption(chatId, messageId,
+        { caption, parse_mode: "HTML", reply_markup });
       return;
-    } catch (error) { console.error("Card media edit failed:", error.message); }
-  } else if (messageId) {
-    try {
-      await bot.api.editMessageCaption(chatId, messageId, { caption, parse_mode: "HTML", reply_markup });
-      return;
-    } catch (error) { console.error("Card caption edit failed:", error.message); }
+    } catch (error) {
+      console.warn("[BEGG] Caption edit failed; sending a fresh result card:", error.message);
+    }
   }
-  if (video.thumbnail) await bot.api.sendPhoto(chatId, video.thumbnail, { caption, parse_mode: "HTML", reply_markup });
-  else await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
+
+  if (photoUrl) {
+    try {
+      await bot.api.sendPhoto(chatId, photoUrl, { caption, parse_mode: "HTML", reply_markup });
+      return;
+    } catch (error) {
+      console.warn("[BEGG] Thumbnail send failed; sending text result:", error.message);
+    }
+  }
+  await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
 async function runSearch(ctx, query) {

@@ -5,6 +5,7 @@ on:
     paths:
       - "src/providers/xfeed.js"
       - "scripts/smoke-xfeed.js"
+      - "scripts/test-download-xfeed.js"
       - ".github/workflows/smoke-xfeed.yml"
   workflow_dispatch:
 permissions:

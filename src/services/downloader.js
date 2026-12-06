@@ -256,8 +256,8 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
     const consumeProgress = rawLine => {
       const line = String(rawLine).trim();
       // yt-dlp prefixes custom --progress-template output with "download:".
-      // Depending on the yt-dlp version, progress may also arrive as [download] output.
-      const match = line.match(/^(?:download:|\\[download\\]\\s*)?(\\d+)\\|(\\d+|NA)\\|(\\d+|NA)\\|([\\d.]+|NA)\\|([\\d.]+|NA)$/i);
+      // Accept the default [download] prefix too for version compatibility.
+      const match = line.match(/^(?:download:|\[download\]\s*)?(\d+)\|(\d+|NA)\|(\d+|NA)\|([\d.]+|NA)\|([\d.]+|NA)$/i);
       if (!match) return;
       const current = Number(match[1]) || 0;
       const exactTotal = match[2] === "NA" ? 0 : Number(match[2]) || 0;
@@ -273,7 +273,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
     const consumeChunk = (chunk, stream) => {
       let buffer = stream === "stdout" ? stdoutBuffer : stderrBuffer;
       buffer += chunk.toString();
-      const lines = buffer.split(/\\r?\\n|\\r/);
+      const lines = buffer.split(/\r\n|\n|\r/);
       buffer = lines.pop() || "";
       if (stream === "stdout") stdoutBuffer = buffer;
       else stderrBuffer = buffer;

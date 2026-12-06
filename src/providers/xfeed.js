@@ -30,7 +30,7 @@ export class XfeedProvider{
   if(!videos.length)videos=videosFromCards(html);
   const unique=new Map();
   for(const video of videos)if(video.id&&!unique.has(video.id))unique.set(video.id,video);
-  const totalMatch=html.match(/window\\.VIDEOS_FOUND\\s*=\\s*['"]?([\\d,]+)/);
+  const totalMatch=html.match(/VIDEOS_FOUND\\s*=\\s*['"]?([\\d,]+)/);
   return {page,total:totalMatch?Number(totalMatch[1].replace(/,/g,"")):null,videos:[...unique.values()].slice(0,limit),sourceUrl:target.toString()};
  }
  async suggestions(query){const first=String(query||"").trim().charAt(0).toLowerCase();if(!first)return[];const{data}=await http.get("suggest.cgi",{params:{js:1,v3:first}});return(Array.isArray(data)?data:[]).map(item=>({query:String(item.q||""),count:Number(item.n||0)}));}

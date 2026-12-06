@@ -7,6 +7,8 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 ## Current features
 
 - Xfeed and JustPorn keyword search; WatchPorn keyword search\n- Thumbnail cards, title, duration and Previous/Next navigation
+- Direct individual video-page URL inspection with available metadata and related-video lookup
+- Related model/category/tag details where the source exposes them; browse related results and download any item
 - Direct Xfeed category/performer, JustPorn category/model and WatchPorn listing page URL input\n- Paginated crawling with site-specific URL handling
 - Individual video downloads
 - **Download All** batch controls: collect and process 10, 25, 50 or 100 results
@@ -19,7 +21,7 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 ## Batch collection
 
-Use `/search` to open the interactive website selector (Xfeed, JustPorn or WatchPorn), then send your keyword. `/source` changes your default source. You can also use `/search keyword` with the currently selected source. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+Use `/search` to open the interactive website selector (Xfeed, JustPorn or WatchPorn), then send your keyword. `/source` changes your default source. You can also use `/search keyword` with the currently selected source. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
 
@@ -51,6 +53,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `API_HASH` | Yes | Telegram API Hash |
 | `ALLOWED_USERS` | Yes | Your Telegram numeric user ID (comma-separated IDs if needed) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
+| `DOWNLOAD_WORKERS` | No | Concurrent individual download jobs, default 2 (maximum 4) |
 | `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
 | `SEARCH_RESULT_LIMIT` | No | Search cards retained, default 10 |
 | `YTDLP_CONCURRENT_FRAGMENTS` | No | yt-dlp fragment concurrency, default 8 |

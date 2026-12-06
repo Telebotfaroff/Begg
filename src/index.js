@@ -309,6 +309,8 @@ async function startDownload(ctx, index, destination = "telegram") {
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
     const details = await sessions.get(chatId).provider.getVideo(video);
+    details.sourceKey = sessions.get(chatId)?.sourceKey || "website";
+    const channels = await getChannelConfig(ctx.from.id);
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
@@ -347,7 +349,7 @@ async function startDownload(ctx, index, destination = "telegram") {
         const uploadStarted = Date.now();
         let lastUpdate = 0, lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
-          destination, chatId, file, details,
+          destination, chatId, file, details, channels, channels,
           onStatus: async (target, current, total) => {
             const now = Date.now();
             if (typeof current === "number" && now - lastUpdate < 4000 && current < total) return;
@@ -401,6 +403,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
   const chatId = ctx.chat.id;
   const state = sessions.get(chatId);
   if (!state?.query) return ctx.reply("Search again before starting a batch.");
+  const channels = await getChannelConfig(ctx.from.id);
   const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\n\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
   let batchId = null;
   try {
@@ -458,6 +461,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
           "</b>\n📄 <b>" + title + "</b>\n\nPreparing download…",
           { parse_mode: "HTML" }).catch(() => {});
         const details = await state.provider.getVideo(video);
+        details.sourceKey = state.sourceKey;
         let lastDownloadUpdate = 0;
         const downloadStarted = Date.now();
         file = await downloadVideo(details, storage, async progress => {

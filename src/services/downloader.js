@@ -23,7 +23,8 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
       "--max-connection-per-server=" + (process.env.DOWNLOAD_CONNECTIONS || "8"),
       "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
-      "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",\n      ...Object.entries(video.httpHeaders || {}).map(([key, value]) => "--header=" + key + ": " + value),
+      "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
+      ...Object.entries(video.httpHeaders || {}).map(([key, value]) => "--header=" + key + ": " + value),
       "--header=Referer: " + (video.referer || "https://xfeed.com/"), "--dir=" + directory, "--out=" + filename,
       url
     ];

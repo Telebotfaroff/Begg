@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS begg_user_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (owner_telegram_id, setting_key)
 );
+CREATE TABLE IF NOT EXISTS begg_allowed_users (
+  telegram_user_id BIGINT PRIMARY KEY,
+  added_by BIGINT NOT NULL,
+  is_allowed BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS begg_source_checkpoints (
   source_key TEXT NOT NULL,
   page_url TEXT NOT NULL,
@@ -176,6 +182,26 @@ export class PostgresStore {
       [String(ownerTelegramId), String(key), String(value ?? "")]
     );
     return true;
+  }
+
+  async setAllowedUser(userId, isAllowed, addedBy) {
+    if (!this.pool) return false;
+    await this.pool.query(
+      `INSERT INTO begg_allowed_users (telegram_user_id, added_by, is_allowed)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (telegram_user_id) DO UPDATE
+       SET added_by=EXCLUDED.added_by, is_allowed=EXCLUDED.is_allowed, updated_at=NOW()`,
+      [String(userId), String(addedBy), Boolean(isAllowed)]
+    );
+    return true;
+  }
+
+  async getAllowedUsers() {
+    if (!this.pool) return [];
+    const result = await this.pool.query(
+      "SELECT telegram_user_id::text AS user_id, is_allowed FROM begg_allowed_users"
+    );
+    return result.rows;
   }
 
   async close() {

@@ -62,10 +62,20 @@ export function progressMessage({
 }
 
 export function videoCaption(video, index, total) {
+  const related = [
+    video.models?.length ? "👤 <b>Models:</b> " + escapeHtml(video.models.slice(0, 5).join(", ")) : "",
+    video.categories?.length ? "🏷 <b>Categories:</b> " + escapeHtml(video.categories.slice(0, 5).join(", ")) : "",
+    video.tags?.length ? "🔖 <b>Tags:</b> " + escapeHtml(video.tags.slice(0, 8).join(", ")) : "",
+    video.studio ? "🏢 <b>Studio:</b> " + escapeHtml(video.studio) : "",
+    video.views ? "👁 " + escapeHtml(video.views) : "",
+    video.quality ? "🎞 <b>Quality:</b> " + escapeHtml(video.quality) : "",
+    video.description ? escapeHtml(String(video.description).replace(/\s+/g, " ").slice(0, 220)) : ""
+  ].filter(Boolean);
   return [
     "<b>" + escapeHtml(video.title) + "</b>",
     video.duration ? "⏱ " + escapeHtml(video.duration) : "",
     video.uploader ? "👤 " + escapeHtml(video.uploader) : "",
+    ...related,
     "🎬 Result " + (index + 1) + (total ? " of " + total : "")
-  ].filter(Boolean).join("\n");
+  ].filter(Boolean).join("\n").slice(0, 1000);
 }

@@ -48,7 +48,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `BOT_TOKEN` | Yes | Telegram bot token |
 | `API_ID` | Yes | Telegram API ID |
 | `API_HASH` | Yes | Telegram API Hash |
-| `ALLOWED_USERS` | No | Comma-separated Telegram user IDs |
+| `ALLOWED_USERS` | Yes | Your Telegram numeric user ID (comma-separated IDs if needed) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
 | `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
 | `SEARCH_RESULT_LIMIT` | No | Search cards retained, default 10 |
@@ -74,7 +74,7 @@ npm start
 
 ## Safety and operations
 
-- Keep `ALLOWED_USERS` restricted to your Telegram user ID.
+- `ALLOWED_USERS` is mandatory; the bot refuses to start without an allowlist.
 - Never commit `.env`, database credentials, Telegram sessions or downloaded media.
 - Downloads are temporary and are removed after a successful Telegram upload.
 - The current batch runner is sequential by design; worker tuning and automatic scheduled monitoring will be added as separate stages.

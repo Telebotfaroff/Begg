@@ -58,7 +58,7 @@ async function showResult(chatId, messageId, index) {
 async function runSearch(ctx, query) {
   const status = await ctx.reply("🔎 Searching Xfeed…");
   try {
-    const isPageUrl = /^https?:\\/\\//i.test(query);
+    const isPageUrl = query.startsWith("http://") || query.startsWith("https://");
     const result = isPageUrl
       ? await xfeed.collectPage(query, 1, resultLimit)
       : await xfeed.search(query, 1, resultLimit);

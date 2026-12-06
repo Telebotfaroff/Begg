@@ -133,7 +133,7 @@ async function startDownload(ctx, index, options = {}) {
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
         status: "Downloading to Colab",
-        detail: "Source: " + "JustPorn" + " · Engine: " + "aria2 multi-connection (up to 16)"
+        detail: "Source: " + "JustPorn" + " · Engine: aria2 multi-connection (" + (process.env.DOWNLOAD_CONNECTIONS || "8") + " connections)"
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
 

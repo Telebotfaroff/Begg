@@ -51,15 +51,21 @@ function pagination($, pageUrl) {
 export function parseVideoPage(html, input) {
   const url = normalizeUrl(input), $ = cheerio.load(html);
   const title = $(".wp-vi__title").first().text().trim() || $('meta[property="og:title"]').attr("content") || $("title").text().trim();
+  const description = $('meta[property="og:description"]').attr("content") || $('meta[name="description"]').attr("content") || "";
   const thumbnail = $('meta[property="og:image"]').attr("content") || $('meta[name="twitter:image"]').attr("content") || "";
   const meta = $(".wp-vmeta span").map((_, el) => $(el).text().trim()).get();
   const durationText = meta.find(x => /^\d{1,2}:\d{2}(?::\d{2})?$/.test(x)) || "";
+  const views = meta.find(x => /views?/i.test(x)) || "";
+  const models = $(".wp-castrow a[href*='/models/']").map((_, el) => $(el).text().trim()).get().filter(Boolean);
+  const categories = $(".wp-chips a[href*='/categories/']").map((_, el) => $(el).text().trim()).get().filter(Boolean);
+  const studio = $(".wp-studio").first().text().replace(/\s+/g, " ").trim();
   const videoUrl = playerUrl(html, "video_url"), hdUrl = playerUrl(html, "video_alt_url");
   if (!videoUrl) throw new Error("Could not extract a fresh MP4 URL from the WatchPorn player.");
-  return { url, title, thumbnail: thumbnail ? new URL(thumbnail, url).href : "",
-    duration: parseDuration(durationText), durationText,
+  return { url, title, description, thumbnail: thumbnail ? new URL(thumbnail, url).href : "",
+    duration: parseDuration(durationText), durationText, views,
+    models: [...new Set(models)], categories: [...new Set(categories)], studio,
     videoUrl: new URL(videoUrl, url).href, hdUrl: hdUrl ? new URL(hdUrl, url).href : "",
-    headers: { ...headers, referer: url } };
+    quality: hdUrl ? "1080p / 720p" : "720p", headers: { ...headers, referer: url } };
 }
 export class WatchPornProvider {
   async search(query, page = 1, limit = 10) {

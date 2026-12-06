@@ -29,7 +29,12 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
       url
     ];
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
+    let stderr = "", stdout = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", chunk => {
+      stdout += chunk;
+      if (stdout.length > 12000) stdout = stdout.slice(-8000);
+    });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", chunk => {
       stderr += chunk;
@@ -49,7 +54,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
     child.on("error", reject);
     child.on("close", code => {
       if (code === 0) resolve();
-      else reject(new Error("aria2c failed (exit " + code + "): " + stderr.slice(-1000)));
+      else reject(new Error("aria2c failed (exit " + code + "): " + (stderr || stdout || "aria2c returned no diagnostic output").slice(-1600)));
     });
   });
 }
@@ -100,6 +105,38 @@ async function probeVideo(filePath) {
       } catch { resolve({}); }
     });
   });
+}
+
+async function downloadAxiosStream(video, outputPath, maxBytes, onProgress) {
+  const response = await axios.get(video.directUrl, {
+    responseType: "stream",
+    timeout: 60000,
+    maxContentLength: maxBytes,
+    headers: {
+      "User-Agent": "Mozilla/5.0",
+      Referer: video.referer || "https://xfeed.com/",
+      ...(video.httpHeaders || {}),
+      "Accept-Encoding": "identity"
+    }
+  });
+  const length = Number(response.headers["content-length"] || 0);
+  if (length && length > maxBytes) {
+    response.data.destroy();
+    throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
+  }
+  let received = 0, lastUpdate = 0, lastBytes = 0, lastAt = Date.now();
+  const meter = new Transform({ transform(chunk, encoding, callback) {
+    received += chunk.length;
+    if (received > maxBytes) return callback(new Error("Download exceeded MAX_DOWNLOAD_MB."));
+    const now = Date.now();
+    if (now - lastUpdate > 1000) {
+      const speed = (received - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
+      onProgress({ current: received, total: length, speed, eta: length && speed > 0 ? (length - received) / speed : null, unit: "bytes" });
+      lastUpdate = now; lastBytes = received; lastAt = now;
+    }
+    callback(null, chunk);
+  }});
+  await pipeline(response.data, meter, createWriteStream(outputPath));
 }
 
 async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}) {
@@ -156,24 +193,19 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       }
 
       if (useAria2) {
-        await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video);
-      } else {
-        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", ...(video.httpHeaders || {}) } });
-        const length = Number(response.headers["content-length"] || 0);
-        if (length && length > maxBytes) { response.data.destroy(); throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }
-        let received = 0, lastUpdate = 0, lastBytes = 0, lastAt = Date.now();
-        const meter = new Transform({ transform(chunk, encoding, callback) {
-          received += chunk.length;
-          if (received > maxBytes) return callback(new Error("Download exceeded MAX_DOWNLOAD_MB."));
-          const now = Date.now();
-          if (now - lastUpdate > 1000) {
-            const speed = (received - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
-            onProgress({ current: received, total: length, speed, eta: length && speed > 0 ? (length - received) / speed : null, unit: "bytes" });
-            lastUpdate = now; lastBytes = received; lastAt = now;
+        try {
+          await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video);
+        } catch (ariaError) {
+          try { unlinkSync(outputPath); } catch {}
+          console.warn("[BEGG] aria2 failed; retrying the same MP4 as a single HTTP stream:", ariaError.message);
+          try {
+            await downloadAxiosStream(video, outputPath, maxBytes, onProgress);
+          } catch (httpError) {
+            throw new Error("aria2: " + ariaError.message + " | single-stream HTTP: " + httpError.message);
           }
-          callback(null, chunk);
-        }});
-        await pipeline(response.data, meter, createWriteStream(outputPath));
+        }
+      } else {
+        await downloadAxiosStream(video, outputPath, maxBytes, onProgress);
       }
     } else if (video.hlsUrl) {
       await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes, video);

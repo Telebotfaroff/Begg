@@ -41,10 +41,10 @@ a.button:hover{border-color:#fff}
 <iframe src="//a.magsrv.com/iframe.php?idzone=6022704&size=300x250" width="300" height="250" scrolling="no" marginwidth="0" marginheight="0" frameborder="0"></iframe>
 </div><script type="module" src="https://watchhentai.net/wp-content/themes/watchhentai/assets/videojs/v10/cdn/video.js?ver=10.0.0-beta.26"></script>
 <script type="module">
-function whDecodeMediaUrl(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var x=atob(s),k=13,r="";for(var i=0;i<x.length;i++){r+=String.fromCharCode(x.charCodeAt(i)^((k+i%17)&255));}return atob(r.split("").reverse().join(""));}var whVjsSources = [{"label":"Auto","file":"MF9Lc2UnanB9XE9UYCpIRm04WUNmJEVfZF9OTm0gXX9qJF5UfyVGXmUhQlpnUkFDbiVaaXg2aUVkXkxPZXt1Q2x0RHg5O1xKf1R-d2NEJHt2I2JQK0BGbCBDWnI","selected":true}];
+function whDecodeMediaUrl(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var x=atob(s),k=13,r="";for(var i=0;i<x.length;i++){r+=String.fromCharCode(x.charCodeAt(i)^((k+i%17)&255));}return atob(r.split("").reverse().join(""));}var whVjsSources = [{"label":"720p","file":"PU9XcmRTW1lsdW1AYCpIRm04WUNmJEVfZF9OTm0gXX9qJF5UfyVGXmUhQlpnUkFDbiVaaXg2aUVkXkxPZXt1Q2x0RHg5O1xKf1R-d2NEJHt2I2JQK0BGbCBDWnI","selected":false},{"label":"1080p","file":"MDNOXmYjflhiVFNXbl9hRGQ9XVVgJEVfYiBBW2hTQkJpJEpqeSlCSGMhQlphLU5Wa1ZFVHs2V3VkKm1BYFpAQ2l3cUd7YVd1JSdATntQentvSCh_cjR3QyZcWnAkR152","selected":true}];
 whVjsSources.forEach(function (s) { s.file = whDecodeMediaUrl(s.file); });
 var whVjsInitial = whVjsSources.find(function (s) { return s.selected; }) || whVjsSources[0];
-var whVjsHasQualities = false;
+var whVjsHasQualities = true;
 
 function whVjsGetMedia() {
 	return document.getElementById('wh-video-media');

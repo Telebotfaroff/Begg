@@ -587,7 +587,7 @@ bot.command("search", async ctx => {
 bot.command("destination", async ctx => {
   if (!isAllowed(ctx)) return;
   const current = await destinationFor(ctx.from.id);
-  await ctx.reply("📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
+  await ctx.reply("📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose once. BEGG will reuse this destination automatically for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
 });
 async function verifyWritableChannel(input) {
   if (!botUserId) throw new Error("Bot identity is not ready yet. Try again in a moment.");

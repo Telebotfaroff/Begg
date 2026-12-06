@@ -19,7 +19,8 @@ const bot = new Bot(process.env.BOT_TOKEN);
 const uploader = new WzgramUploader();
 const store = new PostgresStore();
 let databaseReady = false;
-const downloadQueue = new PQueue({ concurrency: 1 });
+const downloadConcurrency = Math.max(1, Math.min(4, Number(process.env.DOWNLOAD_WORKERS || 2)));
+const downloadQueue = new PQueue({ concurrency: downloadConcurrency });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
 const selectedSources = new Map();
@@ -484,6 +485,7 @@ process.once("SIGTERM", () => { uploader.stop(); bot.stop(); store.close().catch
 console.log("BEGG starting…");
 console.log("[BEGG] Runtime: Node.js " + process.version);
 console.log("[BEGG] Storage: " + storage);
+console.log("[BEGG] Concurrent download workers: " + downloadConcurrency);
 console.log("[BEGG] Initializing Telegram MTProto uploader…");
 try {
   if (store.enabled) {

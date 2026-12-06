@@ -140,7 +140,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           validateStatus: status => status >= 200 && status < 500
         });
         const contentRange = String(probe.headers["content-range"] || "");
-        const rangeMatch = contentRange.match(/^bytes\\s+0-0\\/(\\d+)$/i);
+        const rangeMatch = contentRange.match(/^bytes\s+0-0\/(\d+)$/i);
         const total = Number(rangeMatch?.[1] || 0);
         if (probe.status === 206 && rangeMatch && total > 0) {
           if (total > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");

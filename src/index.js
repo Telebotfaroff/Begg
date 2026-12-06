@@ -25,7 +25,8 @@ const resultLimit = Math.max(1, Math.min(10, Number(process.env.SEARCH_RESULT_LI
 const allowedUsers = new Set((process.env.ALLOWED_USERS || "").split(",").map(v => v.trim()).filter(Boolean));
 mkdirSync(storage, { recursive: true });
 
-const isAllowed = ctx => !allowedUsers.size || allowedUsers.has(String(ctx.from?.id || ""));
+if (!allowedUsers.size) throw new Error("ALLOWED_USERS must contain your Telegram user ID. BEGG is private by default.");
+const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
 const makeBar = (index, count) => new InlineKeyboard()
   .text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row()
   .text("⬇️ Download", "download:" + index).row()
@@ -218,8 +219,19 @@ async function runBatch(ctx, maxItems) {
       await ctx.api.editMessageText(chatId, status.message_id, "No videos were found in the selected result pages.");
       return;
     }
-    state.videos = collection.videos;
-    state.total = collection.reportedTotal || collection.videos.length;
+    let selectedVideos = collection.videos;
+    let skippedDuplicates = 0;
+    if (databaseReady) {
+      selectedVideos = await store.filterNotCompleted("xfeed", selectedVideos);
+      skippedDuplicates = collection.videos.length - selectedVideos.length;
+    }
+    if (!selectedVideos.length) {
+      await ctx.api.editMessageText(chatId, status.message_id,
+        "ℹ️ All " + collection.videos.length + " discovered videos were already uploaded. No new downloads queued.");
+      return;
+    }
+    state.videos = selectedVideos;
+    state.total = collection.reportedTotal || selectedVideos.length;
     if (databaseReady) {
       batchId = await store.createBatch({
         ownerTelegramId: ctx.from.id,
@@ -227,13 +239,13 @@ async function runBatch(ctx, maxItems) {
         sourceUrl: state.sourceUrl || "https://xfeed.com/",
         queryText: state.query,
         mode: "manual",
-        videos: collection.videos
+        videos: selectedVideos
       });
       await store.updateBatch(batchId, "running");
     }
     let completed = 0, failed = 0;
-    for (let index = 0; index < collection.videos.length; index++) {
-      const video = collection.videos[index];
+    for (let index = 0; index < selectedVideos.length; index++) {
+      const video = selectedVideos[index];
       const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
       let file;
       try {
@@ -286,7 +298,7 @@ async function runBatch(ctx, maxItems) {
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
           "🎞 Video: <b>" + (index + 1) + "/" + collection.videos.length + "</b>\n" +
           "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
-          "⏳ Remaining: <b>" + (collection.videos.length - index - 1) + "</b>",
+          "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>",
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {
         failed++;

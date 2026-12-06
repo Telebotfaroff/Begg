@@ -1,27 +1,64 @@
-# BEGG
+# BEGG · Telegram Automation
 
-A Telegram-first Xfeed search and download bot. The bot UI and provider run on Node.js (grammY); media delivery uses WZGram, the Pyrogram-compatible MTProto client, in a small Python worker.
+A private, Telegram-first video search and collection bot. Node.js (grammY) manages the bot and queues; WZGram handles MTProto delivery.
 
-[Open BEGG directly in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/main/BEGG_Colab.ipynb)
+[Open BEGG in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/telegram/BEGG_Colab.ipynb)
 
-## Features
+## Current features
 
-- Xfeed search and autocomplete provider
-- Thumbnail cards with title, duration, uploader and Previous/Next controls
-- Download button on each result
-- yt-dlp primary downloader for Xfeed pages and media URLs
-- Concurrent DASH/HLS fragments, retries, resume support and MP4 remuxing through yt-dlp
-- Custom aria2/Axios/FFmpeg Xfeed downloader retained as automatic fallback
-- Live Telegram transfer cards: filename, size, progress bar, speed, ETA and elapsed time
-- WZGram MTProto upload using API ID, API Hash and Bot Token\n- Conservative big-file upload pacing (3 bot upload workers, adaptive rate 12) to reduce Telegram FloodWait retries
-- One download worker and one upload worker; downloading overlaps an active upload
-- Successful uploads remove their temporary video files
+- Xfeed search with thumbnail cards, title, duration and Previous/Next navigation
+- Individual video downloads
+- **Download All** batch controls: collect and process 10, 25, 50 or 100 results
+- Paginated result collection with duplicate removal within each batch
+- Sequential download → validation → Telegram upload → temporary-file cleanup
+- yt-dlp primary downloader with the existing Xfeed direct/HLS fallback
+- WZGram MTProto uploader with video metadata and progress reporting
+- Optional PostgreSQL persistence for batch history, discovered videos, jobs and source checkpoints
+- Separate website-provider adapters under `src/providers/`
+
+## Batch collection
+
+Search with `/search keyword` or send a search term. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+
+The collection engine is provider-agnostic. New website adapters can implement the same `search(query, page, pageSize)` interface and be added independently.
+
+## PostgreSQL (Layerbase or any standard PostgreSQL)
+
+Set these environment variables:
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | Recommended | PostgreSQL connection string |
+| `DATABASE_SSL` | No | Set `true` if your provider requires TLS |
+| `DB_POOL_MAX` | No | Connection pool size, default 5 |
+
+On startup, BEGG creates its tables and indexes automatically. Tables include:
+
+- `begg_batches` — batch configuration and counters
+- `begg_videos` — deduplicated source video metadata
+- `begg_jobs` — per-video job state and retry count
+- `begg_source_checkpoints` — source/page monitoring checkpoints
+
+If `DATABASE_URL` is absent, the current bot can still run, but batch history will not survive a runtime restart. PostgreSQL credentials belong in Colab Secrets or the hosting provider's environment settings, never in Git.
+
+## Telegram and runtime configuration
+
+| Variable | Required | Description |
+|---|---|---|
+| `BOT_TOKEN` | Yes | Telegram bot token |
+| `API_ID` | Yes | Telegram API ID |
+| `API_HASH` | Yes | Telegram API Hash |
+| `ALLOWED_USERS` | No | Comma-separated Telegram user IDs |
+| `DOWNLOAD_DIR` | No | Temporary media directory |
+| `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
+| `SEARCH_RESULT_LIMIT` | No | Search cards retained, default 10 |
+| `YTDLP_CONCURRENT_FRAGMENTS` | No | yt-dlp fragment concurrency, default 8 |
 
 ## Google Colab
 
-Open BEGG_Colab.ipynb from the repository. Add BOT_TOKEN, API_ID and API_HASH when prompted, run setup, then start the bot.
+Open the branch-specific notebook above. Add `BOT_TOKEN`, `API_ID`, `API_HASH` and (recommended) `DATABASE_URL` in Colab Secrets, and enable notebook access for them. Run the cells from top to bottom.
 
-The setup installs Node.js dependencies, yt-dlp, FFmpeg and aria2. WZGram requires Python 3.10+ and is pinned to the verified upstream commit in requirements-wzgram.txt.
+The notebook installs Node.js dependencies, yt-dlp, FFmpeg, aria2 and the pinned WZGram worker requirements. It checks out the `telegram` branch.
 
 ## Local setup
 
@@ -31,28 +68,13 @@ python -m pip install -r requirements-wzgram.txt
 sudo apt-get update && sudo apt-get install -y ffmpeg aria2
 python -m pip install -U yt-dlp
 cp .env.example .env
-# Fill BOT_TOKEN, API_ID and API_HASH in .env
+# Fill Telegram credentials and DATABASE_URL in .env
 npm start
 ```
 
-## Environment
+## Safety and operations
 
-| Variable | Required | Description |
-|---|---|---|
-| BOT_TOKEN | Yes | Telegram bot token |
-| API_ID | Yes | Telegram API ID |
-| API_HASH | Yes | Telegram API Hash |
-| ALLOWED_USERS | No | Comma-separated Telegram user IDs |
-| DOWNLOAD_DIR | No | Temporary download directory |
-| MAX_DOWNLOAD_MB | No | Maximum download size, default 1800 |
-| SEARCH_RESULT_LIMIT | No | Result cards retained, default 10 |
-| YTDLP_CONCURRENT_FRAGMENTS | No | yt-dlp concurrent media fragments, default 8 (max 16) |
-| DOWNLOAD_CONNECTIONS | No | aria2 fallback parallel connections, default 8 |
-
-## Runtime flow
-
-Search → result card → Download → resolve video page → yt-dlp download into Colab storage (custom Xfeed direct/HLS fallback) → WZGram upload → remove temporary file after successful upload.
-
-A failed upload leaves the temporary file for recovery. Colab's ephemeral runtime storage is cleared when the runtime is discarded.
-
-The same bot token is used by grammY for Bot API updates and by WZGram for MTProto media upload. API ID and API Hash are used by WZGram. Never commit .env, Telegram sessions or downloaded media.
+- Keep `ALLOWED_USERS` restricted to your Telegram user ID.
+- Never commit `.env`, database credentials, Telegram sessions or downloaded media.
+- Downloads are temporary and are removed after a successful Telegram upload.
+- The current batch runner is sequential by design; worker tuning and automatic scheduled monitoring will be added as separate stages.

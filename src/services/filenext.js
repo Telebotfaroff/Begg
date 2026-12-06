@@ -47,7 +47,7 @@ async function retryPart(url, bytes, partNumber, onRetry) {
   throw lastError;
 }
 
-export async function uploadFileNext(path, { name = basename(path), onProgress = () => {} } = {}) {
+export async function uploadFileNext(path, { name = basename(path), onProgress = () => {}, uploadId = null } = {}) {
   const fileInfo = await stat(path);
   if (!fileInfo.size) throw new Error("FileNext cannot upload an empty file.");
   if (fileInfo.size <= SIMPLE_LIMIT) {
@@ -69,16 +69,18 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
     return data;
   }
 
-  const upload = await requestJson("/uploads", {
-    method: "POST",
-    body: { name, size: fileInfo.size, mime: "video/mp4" }
-  });
-  const uploadId = upload.upload_id;
+  const upload = uploadId
+    ? await requestJson("/uploads/" + encodeURIComponent(uploadId))
+    : await requestJson("/uploads", {
+        method: "POST",
+        body: { name, size: fileInfo.size, mime: "video/mp4" }
+      });
+  uploadId = upload.upload_id || uploadId;
   const partSize = Number(upload.part_size);
   const partCount = Number(upload.part_count);
   if (!uploadId || !partSize || !partCount) throw new Error("FileNext returned an invalid chunked-upload session.");
 
-  const storedResponse = await requestJson("/uploads/" + encodeURIComponent(uploadId));
+  const storedResponse = upload.uploaded_parts ? upload : await requestJson("/uploads/" + encodeURIComponent(uploadId));
   const completedParts = new Set((storedResponse.uploaded_parts || upload.uploaded_parts || []).map(part => Number(part.part_number)));
   const handle = await open(path, "r");
   let transferred = [...(storedResponse.uploaded_parts || upload.uploaded_parts || [])].reduce((sum, part) => sum + Number(part.size || 0), 0);

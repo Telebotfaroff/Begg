@@ -485,9 +485,26 @@ bot.command("source", async ctx => {
     parse_mode: "HTML", reply_markup: sourceKeyboard()
   });
 });
-bot.callbackQuery(/^settings:destination$/, async ctx => {\n  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });\n  await ctx.answerCallbackQuery();\n  const current = destinationFor(ctx.chat.id);\n  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, "📤 <b>Default upload destination</b>\\n\\nCurrent: <b>" + destinationLabel(current) + "</b>\\n\\nChoose your preferred destination:", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });\n});\nbot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {\n  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });\n  const destination = ctx.callbackQuery.data.split(":")[1];\n  selectedDestinations.set(ctx.chat.id, destination);\n  await ctx.answerCallbackQuery({ text: "Default set to " + destinationLabel(destination) });\n  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, "✅ <b>Upload destination updated</b>\\n\\nDefault destination: <b>" + destinationLabel(destination) + "</b>\\n\\nNew downloads and batches will use this destination unless you choose another.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });\n});\nbot.command("help", async ctx => {
+bot.callbackQuery(/^settings:destination$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  await ctx.answerCallbackQuery();
+  const current = destinationFor(ctx.chat.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose your preferred destination:",
+    { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
+});
+bot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const destination = ctx.callbackQuery.data.split(":")[1];
+  selectedDestinations.set(ctx.chat.id, destination);
+  await ctx.answerCallbackQuery({ text: "Default set to " + destinationLabel(destination) });
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "✅ <b>Upload destination updated</b>\n\nDefault destination: <b>" + destinationLabel(destination) + "</b>\n\nNew downloads and batches will use this destination unless you choose another.",
+    { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });
+});
+bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\nYou can also send a supported listing URL directly.\n/start — open BEGG");
+  await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\n/destination — change default upload destination\n/settings — bot settings\nYou can also send a supported listing URL directly.\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;

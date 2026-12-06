@@ -22,6 +22,8 @@ let databaseReady = false;
 const downloadQueue = new PQueue({ concurrency: 1 });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
+const selectedSources = new Map();
+const pendingSearch = new Set();
 const providers = [
   { key: "xfeed", hosts: ["xfeed.com", "www.xfeed.com"], provider: xfeed },
   { key: "justporn", hosts: ["justporn.com", "www.justporn.com"], provider: justPorn },
@@ -73,7 +75,7 @@ async function runSearch(ctx, query) {
   const isPageUrl = /^https?:\/\//i.test(query);
   const explicitSearch = !isPageUrl ? String(query).match(/^(xfeed|justporn|watchporn)\s*:\s*(.+)$/i) : null;
   const searchQuery = explicitSearch ? explicitSearch[2].trim() : query;
-  const selectedKey = explicitSearch ? explicitSearch[1].toLowerCase() : "xfeed";
+  const selectedKey = explicitSearch ? explicitSearch[1].toLowerCase() : (selectedSources.get(ctx.chat.id) || "xfeed");
   let selected;
   try {
     selected = isPageUrl
@@ -366,19 +368,49 @@ bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
   await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> or send a supported website page URL.", { parse_mode: "HTML" });
 });
+function sourceKeyboard() {
+  return new InlineKeyboard()
+    .text("Xfeed", "source:xfeed").text("JustPorn", "source:justporn").row()
+    .text("WatchPorn", "source:watchporn");
+}
 bot.command("search", async ctx => {
   if (!isAllowed(ctx)) return;
   const query = ctx.match?.trim();
-  if (!query) return ctx.reply("Usage: /search keyword");
+  if (!query) {
+    pendingSearch.add(ctx.chat.id);
+    return ctx.reply("🌐 <b>Choose a search website</b>\\n\\nSelect the source, then send your search keyword.", {
+      parse_mode: "HTML", reply_markup: sourceKeyboard()
+    });
+  }
   await runSearch(ctx, query);
+});
+bot.command("source", async ctx => {
+  if (!isAllowed(ctx)) return;
+  pendingSearch.add(ctx.chat.id);
+  await ctx.reply("🌐 <b>Select your default search source</b>", {
+    parse_mode: "HTML", reply_markup: sourceKeyboard()
+  });
 });
 bot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
-  await ctx.reply("Commands:\n/search keyword — search Xfeed\nSend a JustPorn/WatchPorn/Xfeed listing URL to collect it\n/start — open BEGG");
+  await ctx.reply("Commands:\\n/search — choose a website, then enter a keyword\\n/search keyword — search using your selected website\\n/source — change the default website\\nYou can also send a supported listing URL directly.\\n/start — open BEGG");
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx) || ctx.message.text.startsWith("/")) return;
+  if (pendingSearch.has(ctx.chat.id)) {
+    pendingSearch.delete(ctx.chat.id);
+    return runSearch(ctx, ctx.message.text);
+  }
   await runSearch(ctx, ctx.message.text);
+});
+bot.callbackQuery(/^source:(xfeed|justporn|watchporn)$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const key = ctx.callbackQuery.data.split(":")[1];
+  selectedSources.set(ctx.chat.id, key);
+  pendingSearch.add(ctx.chat.id);
+  await ctx.answerCallbackQuery({ text: key + " selected" });
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+    "✅ <b>" + key + " selected</b>\\n\\nNow send the keyword you want to search.", { parse_mode: "HTML" });
 });
 bot.callbackQuery(/^page:/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });

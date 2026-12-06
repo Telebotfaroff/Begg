@@ -24,7 +24,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress) {
       "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
       "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
-      "--header=Referer: https://xfeed.com/", "--dir=" + directory, "--out=" + filename,
+      "--header=Referer: " + (video.referer || "https://xfeed.com/"), "--dir=" + directory, "--out=" + filename,
       url
     ];
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
@@ -57,7 +57,7 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes) {
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", [
       "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
-      "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: https://xfeed.com/\\r\\n",
+      "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: " + (video.referer || "https://xfeed.com/") + "\\r\\n",
       "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-fs", String(maxBytes), outputPath
     ], { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
@@ -110,7 +110,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
     if (video.directUrl) {
       let useAria2 = true;
       try {
-        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: "https://xfeed.com/" }, validateStatus: status => status >= 200 && status < 500 });
+        const head = await axios.head(video.directUrl, { timeout: 20000, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", ...(video.httpHeaders || {}) }, validateStatus: status => status >= 200 && status < 500 });
         const length = Number(head.headers["content-length"] || 0);
         const ranges = String(head.headers["accept-ranges"] || "").toLowerCase().includes("bytes");
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -123,7 +123,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       if (useAria2) {
         await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress);
       } else {
-        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: "https://xfeed.com/" } });
+        const response = await axios.get(video.directUrl, { responseType: "stream", timeout: 60000, maxContentLength: maxBytes, headers: { "User-Agent": "Mozilla/5.0", Referer: video.referer || "https://xfeed.com/", ...(video.httpHeaders || {}) } });
         const length = Number(response.headers["content-length"] || 0);
         if (length && length > maxBytes) { response.data.destroy(); throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }
         let received = 0, lastUpdate = 0, lastBytes = 0, lastAt = Date.now();
@@ -161,7 +161,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--socket-timeout", "30", "--retries", "10", "--fragment-retries", "10",
       "--file-access-retries", "3", "--retry-sleep", "1", "--max-filesize", String(maxBytes),
       "--concurrent-fragments", String(Math.max(1, Math.min(16, Number(process.env.YTDLP_CONCURRENT_FRAGMENTS || 8)))),
-      "--remux-video", "mp4", "--merge-output-format", "mp4",
+      ...Object.entries(video.httpHeaders || {}).flatMap(([key, value]) => ["--add-header", key + ":" + value]),\n      "--remux-video", "mp4", "--merge-output-format", "mp4",
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];

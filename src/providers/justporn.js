@@ -64,7 +64,7 @@ function parseCards(html, limit = 50) {
     seen.add(id);
     const card = link.closest(".thumb"), image = card.find("img").first();
     const duration = card.find(".item-bottom .time, .time").first().text().trim();
-    const thumbnail = image.attr("data-webp") || image.attr("data-original") || image.attr("data-src") || image.attr("src") || "";
+    const thumbnail = image.attr("data-webp") || image.attr("data-original") || image.attr("data-lazy-src") || image.attr("data-src") || image.attr("src") || (image.attr("srcset") || "").split(",")[0].trim().split(/\\s+/)[0] || "";
     videos.push({
       id, url: absolute(href),
       title: link.attr("title") || card.find(".title").first().text().trim() || image.attr("alt") || "Untitled video",
@@ -176,7 +176,7 @@ export class JustPornProvider {
     const response = await http.get(target), html = String(response.data), $ = cheerio.load(html);
     const jsonLd = parseJsonLd(html), flash = extractFlashvars(html);
     const title = jsonLd.name || flash.video_title || $("title").first().text().trim() || video.title;
-    const thumbnail = jsonLd.thumbnailUrl || flash.preview_url || $('meta[property="og:image"]').attr("content") || video.thumbnail;
+    const thumbnail = jsonLd.thumbnailUrl || flash.preview_url || $('meta[property="og:image"]').attr("content") || $('meta[name="twitter:image"]').attr("content") || $("video").attr("poster") || video.thumbnail;
     const qualities = [
       { label: flash.video_alt_url2_text || "1080p", url: flash.video_alt_url2, size: flash.video_alt_url2_size },
       { label: flash.video_alt_url_text || "720p", url: flash.video_alt_url, size: flash.video_alt_url_size },

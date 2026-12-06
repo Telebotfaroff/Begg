@@ -6,6 +6,7 @@ import { justPorn } from "./providers/justporn.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
 import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
+import { createTelegramStatusEditor } from "./utils/telegram-status.js";
 
 for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
   if (!process.env[key]) throw new Error("Missing environment variable: " + key);
@@ -88,15 +89,16 @@ async function startDownload(ctx, index, options = {}) {
     "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
     { parse_mode: "HTML" }
   );
+  const statusEditor = createTelegramStatusEditor(ctx.api, chatId, status.message_id, { minIntervalMs: 1100 });
 
   const downloadTask = downloadQueue.add(async () => {
     const startedAt = Date.now();
-    await ctx.api.editMessageText(chatId, status.message_id,
+    await statusEditor.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
     const provider = justPorn;
     console.log("[BEGG] Resolving", session.source, "video:", video.id, video.url || "");
-    await ctx.api.editMessageText(chatId, status.message_id,
+    await statusEditor.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · RESOLVING VIDEO</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Fetching the video page and extracting its media URL…",
       { parse_mode: "HTML" }).catch(() => {});
     let details, file, lastUpdate = 0;
@@ -105,7 +107,7 @@ async function startDownload(ctx, index, options = {}) {
       if (!details.directUrl && !details.hlsUrl) throw new Error("The video page loaded, but no downloadable media stream was found.");
       console.log("[BEGG] Media resolved:", details.id, "attempt:", attempt, "strategy:", details.downloadStrategy || "aria2/axios",
         "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
-      await ctx.api.editMessageText(chatId, status.message_id,
+      await statusEditor.editMessageText(chatId, status.message_id,
         "🟠 <b>BEGG · MEDIA FOUND</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🔗 Media URL extracted. Checking server range support and starting download…",
         { parse_mode: "HTML" }).catch(() => {});
       lastUpdate = 0;
@@ -115,7 +117,7 @@ async function startDownload(ctx, index, options = {}) {
         const stageText = progress.stage === "checking-range" ? "Checking whether the media server supports parallel byte-range downloads…" :
           progress.stage === "starting-aria2" ? "Starting aria2 multi-connection download…" :
           progress.stage === "single-stream" ? "Server does not support byte ranges. Starting direct stream…" : "Connecting to media server…";
-        await ctx.api.editMessageText(chatId, status.message_id,
+        await statusEditor.editMessageText(chatId, status.message_id,
           "🟠 <b>BEGG · PREPARING MEDIA TRANSFER</b>\n\n📄 <b>" + title + "</b>\n\n" + stageText,
           { parse_mode: "HTML" }).catch(() => {});
         return;
@@ -135,14 +137,14 @@ async function startDownload(ctx, index, options = {}) {
         status: "Downloading to Colab",
         detail: "Source: " + "JustPorn" + " · Engine: aria2 multi-connection (" + (process.env.DOWNLOAD_CONNECTIONS || "8") + " connections)"
       });
-      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+      await statusEditor.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
 
         }), 30 * 60 * 1000, "Download timed out after 30 minutes.");
         break;
       } catch (error) {
         console.warn("[BEGG] Download attempt " + attempt + " failed:", error.message);
         if (attempt === 2) throw error;
-        await ctx.api.editMessageText(chatId, status.message_id,
+        await statusEditor.editMessageText(chatId, status.message_id,
           "🔄 <b>BEGG · REFRESHING MEDIA URL</b>\\n\\n📄 <b>" + title + "</b>\\n\\nThe first response was invalid. Fetching a fresh JustPorn player URL and retrying…",
           { parse_mode: "HTML" }).catch(() => {});
       }
@@ -150,7 +152,7 @@ async function startDownload(ctx, index, options = {}) {
     if (!file) throw new Error("JustPorn download failed validation.");
 
     const downloadFinishedAt = Date.now();
-    await ctx.api.editMessageText(chatId, status.message_id,
+    await statusEditor.editMessageText(chatId, status.message_id,
       "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
       "</b>\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
       "\n⏱ <b>Download time:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
@@ -164,7 +166,7 @@ async function startDownload(ctx, index, options = {}) {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
         let lastUpdate = 0, lastBytes = 0, lastAt = uploadStarted;
-        await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
+        await statusEditor.editMessageText(chatId, status.message_id, progressMessage({
           phase: "upload",
           filename: file.filename,
           current: 0,
@@ -200,7 +202,7 @@ async function startDownload(ctx, index, options = {}) {
               status: "Transferring to Telegram",
               detail: "WZGram MTProto · Colab temporary storage"
             });
-            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+            await statusEditor.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
             lastUpdate = now;
             lastBytes = current;
             lastAt = now;
@@ -209,7 +211,7 @@ async function startDownload(ctx, index, options = {}) {
 
         const uploadFinishedAt = Date.now();
         unlinkSync(file.path);
-        await ctx.api.editMessageText(chatId, status.message_id,
+        await statusEditor.editMessageText(chatId, status.message_id,
           "🎉 <b>BEGG · DELIVERY COMPLETE</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
           "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
           "\n⬇️ <b>Download:</b> " + formatDuration((downloadFinishedAt - startedAt) / 1000) +
@@ -220,7 +222,7 @@ async function startDownload(ctx, index, options = {}) {
       });
     } catch (error) {
       console.error("Upload failed:", error);
-      await ctx.api.editMessageText(chatId, status.message_id,
+      await statusEditor.editMessageText(chatId, status.message_id,
         "❌ <b>BEGG · UPLOAD FAILED</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
         "\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
         "\n💾 <b>File retained:</b> <code>" + escapeHtml(file.path) + "</code>" +
@@ -229,7 +231,7 @@ async function startDownload(ctx, index, options = {}) {
     }
   }).catch(async error => {
     console.error("Download failed:", error);
-    await ctx.api.editMessageText(chatId, status.message_id,
+    await statusEditor.editMessageText(chatId, status.message_id,
       "❌ <b>BEGG · DOWNLOAD FAILED</b>\n\n📄 <b>" + title + "</b>" +
       "\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
       { parse_mode: "HTML" }).catch(() => {});

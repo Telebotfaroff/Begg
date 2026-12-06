@@ -19,7 +19,7 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 ## Batch collection
 
-Search with `/search keyword` (currently Xfeed keyword search), or send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+Search with `/search keyword` for Xfeed, `/search justporn: keyword` for JustPorn, or `/search watchporn: keyword` for WatchPorn. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
 

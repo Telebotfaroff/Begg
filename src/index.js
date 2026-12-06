@@ -44,10 +44,14 @@ mkdirSync(storage, { recursive: true });
 
 if (!allowedUsers.size) throw new Error("ALLOWED_USERS must contain your Telegram user ID. BEGG is private by default.");
 const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
-const makeBar = (index, count) => new InlineKeyboard()
-  .text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row()
-  .text("⬇️ Download", "download:" + index).row()
-  .text("📥 Download All", "batch:menu");
+const makeBar = (index, count) => {
+  const state = [...sessions.values()].find(item => item.videos?.length === count && item.index === index);
+  const keyboard = new InlineKeyboard();
+  if (count > 1) keyboard.text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row();
+  keyboard.text("⬇️ Download", "download:" + index);
+  if (state?.mode !== "video") keyboard.row().text("📥 Download All", "batch:menu");
+  return keyboard;
+};
 
 function isTelegramPhotoUrl(value) {
   if (typeof value !== "string" || !value.trim()) return false;
@@ -112,18 +116,40 @@ async function runSearch(ctx, query) {
       : providers.find(item => item.key === selectedKey);
     if (!selected) throw new Error("Unknown website provider.");
   } catch (error) { return ctx.reply("❌ " + error.message); }
-  const status = await ctx.reply("🔎 Searching " + selected.key + "…");
+  const videoPageUrl = isPageUrl && /\/video\//i.test(new URL(query).pathname);
+  const status = await ctx.reply(videoPageUrl ? "🎬 Inspecting video page…" : "🔎 Searching " + selected.key + "…");
   try {
-    const result = isPageUrl
-      ? await selected.provider.collectPage(query, 1, resultLimit)
-      : await selected.provider.search(searchQuery, 1, resultLimit);
+    let result;
+    if (videoPageUrl) {
+      const parsedUrl = new URL(query);
+      const id = parsedUrl.pathname.match(/\/video\/([^/]+)/i)?.[1] || query;
+      const details = await selected.provider.getVideo({ id, url: query, title: "Video" });
+      const relatedTerm = [
+        ...(details.models || []), ...(details.categories || []), ...(details.tags || []),
+        details.uploader, details.studio, details.title
+      ].map(value => String(value || "").trim()).find(Boolean) || details.title;
+      let relatedVideos = [];
+      if (relatedTerm) {
+        try {
+          const related = await selected.provider.search(relatedTerm, 1, resultLimit);
+          relatedVideos = (related.videos || []).filter(item => item.url !== details.url && item.id !== details.id);
+        } catch (relatedError) {
+          console.warn("[BEGG] Related-content lookup failed:", relatedError.message);
+        }
+      }
+      result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
+    } else {
+      result = isPageUrl
+        ? await selected.provider.collectPage(query, 1, resultLimit)
+        : await selected.provider.search(searchQuery, 1, resultLimit);
+    }
     if (!result.videos?.length) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword or page URL.");
       return;
     }
     sessions.set(ctx.chat.id, {
-      query: result.query || searchQuery, mode: isPageUrl ? "page" : "search",
-      pageUrl: isPageUrl ? query : null, videos: result.videos,
+      query: result.query || searchQuery, mode: videoPageUrl ? "video" : isPageUrl ? "page" : "search",
+      pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       total: result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
       provider: selected.provider, sourceKey: selected.key
     });

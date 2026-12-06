@@ -1,0 +1,122 @@
+import pg from "pg";
+import { randomUUID } from "node:crypto";
+
+const { Pool } = pg;
+
+const schema = `
+CREATE TABLE IF NOT EXISTS begg_batches (
+  id UUID PRIMARY KEY,
+  owner_telegram_id BIGINT NOT NULL,
+  source_key TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  query_text TEXT,
+  mode TEXT NOT NULL DEFAULT 'manual' CHECK (mode IN ('manual','full','new_only','automatic')),
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','paused','completed','failed','cancelled')),
+  selected_count INTEGER NOT NULL DEFAULT 0,
+  completed_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS begg_videos (
+  id BIGSERIAL PRIMARY KEY,
+  source_key TEXT NOT NULL,
+  source_video_id TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  thumbnail_url TEXT,
+  duration_seconds INTEGER,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (source_key, source_video_id)
+);
+CREATE TABLE IF NOT EXISTS begg_jobs (
+  id UUID PRIMARY KEY,
+  batch_id UUID NOT NULL REFERENCES begg_batches(id) ON DELETE CASCADE,
+  video_id BIGINT NOT NULL REFERENCES begg_videos(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','downloading','downloaded','uploading','completed','failed','cancelled')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (batch_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS begg_jobs_status_created_idx ON begg_jobs(status, created_at);
+CREATE INDEX IF NOT EXISTS begg_jobs_batch_status_idx ON begg_jobs(batch_id, status);
+CREATE TABLE IF NOT EXISTS begg_source_checkpoints (
+  source_key TEXT NOT NULL,
+  page_url TEXT NOT NULL,
+  last_seen_video_id TEXT,
+  last_checked_at TIMESTAMPTZ,
+  next_page INTEGER NOT NULL DEFAULT 1,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  PRIMARY KEY (source_key, page_url)
+);
+`;
+
+export class PostgresStore {
+  constructor(connectionString = process.env.DATABASE_URL) {
+    this.pool = connectionString ? new Pool({
+      connectionString,
+      max: Math.max(1, Math.min(10, Number(process.env.DB_POOL_MAX || 5))),
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 15000,
+      ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined
+    }) : null;
+  }
+
+  get enabled() { return Boolean(this.pool); }
+
+  async initialize() {
+    if (!this.pool) return false;
+    await this.pool.query(schema);
+    await this.pool.query("SELECT 1");
+    console.log("[BEGG] PostgreSQL schema is ready.");
+    return true;
+  }
+
+  async createBatch({ ownerTelegramId, sourceKey, sourceUrl, queryText = null, mode = "manual", videos }) {
+    if (!this.pool) throw new Error("DATABASE_URL is not configured.");
+    if (!Array.isArray(videos) || !videos.length) throw new Error("A batch must contain at least one video.");
+    const client = await this.pool.connect();
+    const batchId = randomUUID();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "INSERT INTO begg_batches (id, owner_telegram_id, source_key, source_url, query_text, mode, selected_count) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        [batchId, String(ownerTelegramId), sourceKey, sourceUrl, queryText, mode, videos.length]
+      );
+      for (const video of videos) {
+        if (!video.id || !video.url) continue;
+        const saved = await client.query(
+          `INSERT INTO begg_videos (source_key, source_video_id, page_url, title, thumbnail_url, duration_seconds, metadata)
+           VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)
+           ON CONFLICT (source_key, source_video_id) DO UPDATE SET
+             page_url=EXCLUDED.page_url, title=EXCLUDED.title,
+             thumbnail_url=COALESCE(EXCLUDED.thumbnail_url, begg_videos.thumbnail_url),
+             duration_seconds=COALESCE(EXCLUDED.duration_seconds, begg_videos.duration_seconds),
+             metadata=begg_videos.metadata || EXCLUDED.metadata, last_seen_at=NOW()
+           RETURNING id`,
+          [sourceKey, String(video.id), video.url, video.title || "Untitled", video.thumbnail || null,
+            Number(video.durationSeconds) || null, JSON.stringify({ uploader: video.uploader || null })]
+        );
+        await client.query(
+          "INSERT INTO begg_jobs (id,batch_id,video_id) VALUES ($1,$2,$3) ON CONFLICT (batch_id,video_id) DO NOTHING",
+          [randomUUID(), batchId, saved.rows[0].id]
+        );
+      }
+      await client.query("COMMIT");
+      return batchId;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async close() {
+    if (this.pool) await this.pool.end();
+  }
+}

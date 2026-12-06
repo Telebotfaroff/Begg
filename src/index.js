@@ -249,7 +249,7 @@ async function startDownload(ctx, index, destination = "telegram") {
     try {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
-        let lastUpdate = 0, lastBytes = 0, lastAt = uploadStarted;
+        let lastUpdate = 0, lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
           destination, chatId, file, details,
           onStatus: async (target, current, total) => {
@@ -380,7 +380,6 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
         let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
         const uploadStarted = Date.now();
         let lastUploadBytes = 0, lastUploadAt = uploadStarted;
-        let lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
           destination, chatId, file, details,
           onStatus: async (target, current, total) => {
@@ -402,14 +401,14 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
         if (!delivery.failures.length) unlinkSync(file.path);
         if (delivery.failures.length) failed++;
         completed++;
-        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "completed");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, delivery.failures.length ? "failed" : "completed", delivery.failures.map(error => error.message).join(" | "));
         await ctx.api.editMessageText(chatId, status.message_id,
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
           "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
           "✅ Completed: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>\n" +
           "⏳ Remaining: <b>" + (selectedVideos.length - index - 1) + "</b>" +
           (delivery.successes.map(item => item.destination + (item.url ? ": " + item.url : ": sent")).join("\n") || "") +
-          (delivery.failures.length ? "\n⚠️ Partial upload failure: " + escapeHtml(delivery.failures.map(error => error.message).join(" | ").slice(0, 350)) : ""),
+          (delivery.failures.length ? "\n⚠️ Partial upload failure: " + escapeHtml(delivery.failures.map(error => error.message).join(" | ").slice(0, 350)) + "\n💾 File retained: <code>" + escapeHtml(file.path) + "</code>" : ""),
           { parse_mode: "HTML" }).catch(() => {});
       } catch (error) {
         failed++;

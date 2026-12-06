@@ -5,6 +5,8 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
 import { downloadVideo } from "./services/downloader.js";
 import { WzgramUploader } from "./services/wzgram.js";
+import { collectSearchResults } from "./services/collection-engine.js";
+import { PostgresStore } from "./services/postgres-store.js";
 import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
 
 for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
@@ -13,6 +15,8 @@ for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
 
 const bot = new Bot(process.env.BOT_TOKEN);
 const uploader = new WzgramUploader();
+const store = new PostgresStore();
+let databaseReady = false;
 const downloadQueue = new PQueue({ concurrency: 1 });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
@@ -24,7 +28,8 @@ mkdirSync(storage, { recursive: true });
 const isAllowed = ctx => !allowedUsers.size || allowedUsers.has(String(ctx.from?.id || ""));
 const makeBar = (index, count) => new InlineKeyboard()
   .text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row()
-  .text("⬇️ Download", "download:" + index);
+  .text("⬇️ Download", "download:" + index).row()
+  .text("📥 Download All", "batch:menu");
 
 async function showResult(chatId, messageId, index) {
   const state = sessions.get(chatId);
@@ -57,7 +62,7 @@ async function runSearch(ctx, query) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword.");
       return;
     }
-    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.videos.length, index: 0 });
+    sessions.set(ctx.chat.id, { query: result.query, videos: result.videos, total: result.total || result.videos.length, sourceUrl: result.sourceUrl, index: 0 });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {
@@ -190,6 +195,125 @@ async function startDownload(ctx, index) {
   });
 }
 
+
+async function runBatch(ctx, maxItems) {
+  const chatId = ctx.chat.id;
+  const state = sessions.get(chatId);
+  if (!state?.query) return ctx.reply("Search again before starting a batch.");
+  const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\\n\\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
+  let batchId = null;
+  try {
+    const collection = await collectSearchResults(xfeed, state.query, {
+      maxItems,
+      pageSize: 10,
+      onPage: async info => {
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "🔎 <b>BEGG · SCANNING RESULTS</b>\\n\\n📄 Pages scanned: <b>" + info.page +
+          "</b>\\n🎞 Videos collected: <b>" + info.collected + "</b>" +
+          (info.reportedTotal ? "\\n📚 Website reports: <b>" + info.reportedTotal + "</b>" : ""),
+          { parse_mode: "HTML" }).catch(() => {});
+      }
+    });
+    if (!collection.videos.length) {
+      await ctx.api.editMessageText(chatId, status.message_id, "No videos were found in the selected result pages.");
+      return;
+    }
+    state.videos = collection.videos;
+    state.total = collection.reportedTotal || collection.videos.length;
+    if (databaseReady) {
+      batchId = await store.createBatch({
+        ownerTelegramId: ctx.from.id,
+        sourceKey: "xfeed",
+        sourceUrl: state.sourceUrl || "https://xfeed.com/",
+        queryText: state.query,
+        mode: "manual",
+        videos: collection.videos
+      });
+      await store.updateBatch(batchId, "running");
+    }
+    let completed = 0, failed = 0;
+    for (let index = 0; index < collection.videos.length; index++) {
+      const video = collection.videos[index];
+      const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
+      let file;
+      try {
+        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "downloading");
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\\n\\n🎞 Video <b>" + (index + 1) + "/" + collection.videos.length +
+          "</b>\\n📄 <b>" + title + "</b>\\n\\nPreparing download…",
+          { parse_mode: "HTML" }).catch(() => {});
+        const details = await xfeed.getVideo(video);
+        let lastDownloadUpdate = 0;
+        const downloadStarted = Date.now();
+        file = await downloadVideo(details, storage, async progress => {
+          const now = Date.now();
+          if (now - lastDownloadUpdate < 4000) return;
+          lastDownloadUpdate = now;
+          await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
+            phase: "download", filename: String(details.title || video.title).slice(0, 100),
+            current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated,
+            speed: progress.speed || 0, eta: progress.eta,
+            elapsed: (now - downloadStarted) / 1000, status: "Batch " + (index + 1) + "/" + collection.videos.length,
+            detail: "Source: Xfeed · Sequential batch processing"
+          }), { parse_mode: "HTML" }).catch(() => {});
+        });
+        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "uploading");
+        let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
+        const uploadStarted = Date.now();
+        await uploader.upload({
+          chatId, path: file.path, caption: details.title,
+          duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
+          width: details.width || file.metadata?.width,
+          height: details.height || file.metadata?.height,
+          thumbnail: details.thumbnail,
+          onProgress: async (current, total) => {
+            const now = Date.now();
+            if (now - lastUploadUpdate < 4000 && current < total) return;
+            const speed = (current - lastBytes) / Math.max(0.25, (now - lastAt) / 1000);
+            await ctx.api.editMessageText(chatId, status.message_id, progressMessage({
+              phase: "upload", filename: file.filename, current, total: total || file.size,
+              speed, eta: speed > 0 ? Math.max(0, (total || file.size) - current) / speed : null,
+              elapsed: (now - uploadStarted) / 1000, status: "Batch " + (index + 1) + "/" + collection.videos.length,
+              detail: "WZGram MTProto · Sequential batch processing"
+            }), { parse_mode: "HTML" }).catch(() => {});
+            lastUploadUpdate = now; lastBytes = current; lastAt = now;
+          }
+        });
+        unlinkSync(file.path);
+        completed++;
+        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "completed");
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "✅ <b>BEGG · BATCH PROGRESS</b>\\n\\n📄 <b>" + title + "</b>\\n" +
+          "🎞 Video: <b>" + (index + 1) + "/" + collection.videos.length + "</b>\\n" +
+          "✅ Completed: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed + "</b>\\n" +
+          "⏳ Remaining: <b>" + (collection.videos.length - index - 1) + "</b>",
+          { parse_mode: "HTML" }).catch(() => {});
+      } catch (error) {
+        failed++;
+        if (batchId) await store.updateJob(batchId, "xfeed", video.id, "failed", error.message).catch(() => {});
+        console.error("[BEGG] Batch item failed:", video.id, error);
+        await ctx.api.editMessageText(chatId, status.message_id,
+          "⚠️ <b>BEGG · VIDEO FAILED</b>\\n\\n📄 <b>" + title + "</b>\\n" +
+          "<code>" + escapeHtml(String(error.message).slice(0, 350)) + "</code>\\n\\n" +
+          "Continuing with the next video…",
+          { parse_mode: "HTML" }).catch(() => {});
+      }
+    }
+    if (batchId) await store.updateBatch(batchId, "completed");
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "🎉 <b>BEGG · BATCH FINISHED</b>\\n\\n📚 Discovered: <b>" + collection.videos.length +
+      "</b>\\n✅ Uploaded: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed +
+      "</b>\\n📄 Pages scanned: <b>" + collection.pagesScanned + "</b>" +
+      (databaseReady ? "\\n💾 Batch saved in PostgreSQL." : "\\n⚠️ PostgreSQL is not configured; batch history is not persistent."),
+      { parse_mode: "HTML" });
+  } catch (error) {
+    console.error("[BEGG] Batch failed:", error);
+    await ctx.api.editMessageText(chatId, status.message_id,
+      "❌ <b>BEGG · BATCH FAILED</b>\\n\\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
+      { parse_mode: "HTML" }).catch(() => {});
+  }
+}
+
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
   await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> to begin.", { parse_mode: "HTML" });
@@ -224,14 +348,20 @@ bot.callbackQuery(/^download:\d+$/, async ctx => {
   await startDownload(ctx, Number(ctx.callbackQuery.data.split(":")[1]));
 });
 bot.catch(error => console.error("Telegram update error:", error));
-process.once("SIGINT", () => { uploader.stop(); bot.stop(); });
-process.once("SIGTERM", () => { uploader.stop(); bot.stop(); });
+process.once("SIGINT", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });
+process.once("SIGTERM", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });
 
 console.log("BEGG starting…");
 console.log("[BEGG] Runtime: Node.js " + process.version);
 console.log("[BEGG] Storage: " + storage);
 console.log("[BEGG] Initializing Telegram MTProto uploader…");
 try {
+  if (store.enabled) {
+    await store.initialize();
+    databaseReady = true;
+  } else {
+    console.warn("[BEGG] DATABASE_URL is not set; PostgreSQL persistence is disabled.");
+  }
   await uploader.start();
   console.log("[BEGG] Initializing Telegram Bot API polling…");
   const me = await bot.api.getMe();
@@ -244,5 +374,6 @@ try {
 } catch (error) {
   console.error("[BEGG] Startup failed:", error);
   uploader.stop();
+  await store.close().catch(() => {});
   process.exitCode = 1;
 }

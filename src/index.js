@@ -255,13 +255,15 @@ async function startDownload(ctx, index, destination = "telegram") {
           onStatus: async (target, current, total) => {
             const now = Date.now();
             if (typeof current === "number" && now - lastUpdate < 4000 && current < total) return;
+            const speed = typeof current === "number" ? Math.max(0, current - lastUploadBytes) / Math.max(0.25, (now - lastUploadAt) / 1000) : 0;
             const message = typeof current === "number" ? progressMessage({
               phase: "upload", filename: file.filename, current, total,
-              speed: 0, eta: null, elapsed: (now - uploadStarted) / 1000,
+              speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null, elapsed: (now - uploadStarted) / 1000,
               status: "Uploading to " + target,
               detail: "Destination: " + target
             }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n📄 " + escapeHtml(file.filename);
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+            if (typeof current === "number") { lastUploadBytes = current; lastUploadAt = now; }
             lastUpdate = now;
           }
         });
@@ -377,6 +379,8 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
         if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading");
         let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
         const uploadStarted = Date.now();
+        let lastUploadBytes = 0, lastUploadAt = uploadStarted;
+        let lastUploadBytes = 0, lastUploadAt = uploadStarted;
         const delivery = await deliverFile({
           destination, chatId, file, details,
           onStatus: async (target, current, total) => {
@@ -384,11 +388,14 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
             if (typeof current === "number" && now - lastUploadUpdate < 4000 && current < total) return;
             const message = typeof current === "number" ? progressMessage({
               phase: "upload", filename: file.filename, current, total,
-              speed: 0, eta: null, elapsed: (now - uploadStarted) / 1000,
+              speed: Math.max(0, current - lastUploadBytes) / Math.max(0.25, (now - lastUploadAt) / 1000),
+              eta: current < total ? Math.max(0, total - current) / (Math.max(0, current - lastUploadBytes) / Math.max(0.25, (now - lastUploadAt) / 1000) || 1) : 0,
+              elapsed: (now - uploadStarted) / 1000,
               status: "Batch " + (index + 1) + "/" + selectedVideos.length + " · " + target,
               detail: "Destination: " + target
             }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n" + escapeHtml(file.filename);
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+            if (typeof current === "number") { lastUploadBytes = current; lastUploadAt = now; }
             lastUploadUpdate = now;
           }
         });

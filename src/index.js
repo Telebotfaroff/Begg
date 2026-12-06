@@ -71,21 +71,27 @@ async function showResult(chatId, messageId, index) {
 
 async function runSearch(ctx, query) {
   const isPageUrl = /^https?:\/\//i.test(query);
+  const explicitSearch = !isPageUrl ? String(query).match(/^(xfeed|justporn|watchporn)\s*:\s*(.+)$/i) : null;
+  const searchQuery = explicitSearch ? explicitSearch[2].trim() : query;
+  const selectedKey = explicitSearch ? explicitSearch[1].toLowerCase() : "xfeed";
   let selected;
   try {
-    selected = isPageUrl ? providerForUrl(query) : providers.find(item => item.key === "xfeed");
+    selected = isPageUrl
+      ? providerForUrl(query)
+      : providers.find(item => item.key === selectedKey);
+    if (!selected) throw new Error("Unknown website provider.");
   } catch (error) { return ctx.reply("❌ " + error.message); }
   const status = await ctx.reply("🔎 Searching " + selected.key + "…");
   try {
     const result = isPageUrl
       ? await selected.provider.collectPage(query, 1, resultLimit)
-      : await selected.provider.search(query, 1, resultLimit);
+      : await selected.provider.search(searchQuery, 1, resultLimit);
     if (!result.videos?.length) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword or page URL.");
       return;
     }
     sessions.set(ctx.chat.id, {
-      query: result.query || query, mode: isPageUrl ? "page" : "search",
+      query: result.query || searchQuery, mode: isPageUrl ? "page" : "search",
       pageUrl: isPageUrl ? query : null, videos: result.videos,
       total: result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
       provider: selected.provider, sourceKey: selected.key

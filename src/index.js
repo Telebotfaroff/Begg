@@ -520,7 +520,9 @@ bot.callbackQuery(/^batch:run:(10|25|50|100)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const count = Number(ctx.callbackQuery.data.split(":")[2]);
   await ctx.answerCallbackQuery();
+  const preferred = destinationFor(ctx.chat.id);
   const keyboard = new InlineKeyboard()
+    .text("⭐ Use default (" + destinationLabel(preferred) + ")", "batch:dest:" + count + ":" + preferred).row()
     .text("📨 Telegram", "batch:dest:" + count + ":telegram").row()
     .text("☁️ FileNext", "batch:dest:" + count + ":filenext").row()
     .text("🔁 Both", "batch:dest:" + count + ":both");
@@ -541,7 +543,9 @@ bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const index = Number(ctx.callbackQuery.data.split(":")[1]);
   await ctx.answerCallbackQuery({ text: "Choose upload destination." });
+  const preferred = destinationFor(ctx.chat.id);
   const keyboard = new InlineKeyboard()
+    .text("⭐ Use default (" + destinationLabel(preferred) + ")", "dest:" + preferred + ":" + index).row()
     .text("📨 Telegram", "dest:telegram:" + index).row()
     .text("☁️ FileNext", "dest:filenext:" + index).row()
     .text("🔁 Both", "dest:both:" + index);

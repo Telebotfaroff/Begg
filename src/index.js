@@ -25,6 +25,17 @@ const downloadQueue = new PQueue({ concurrency: downloadConcurrency });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
 const selectedSources = new Map();
+const selectedDestinations = new Map();
+const defaultDestination = process.env.DEFAULT_UPLOAD_DESTINATION || "telegram";
+const validDestinations = new Set(["telegram", "filenext", "both"]);
+function destinationFor(chatId) { return selectedDestinations.get(chatId) || defaultDestination; }
+function destinationLabel(value) { return value === "filenext" ? "FileNext" : value === "both" ? "Both" : "Telegram"; }
+function destinationSettingsKeyboard(current) {
+  return new InlineKeyboard()
+    .text((current === "telegram" ? "✓ " : "") + "📨 Telegram", "prefdest:telegram").row()
+    .text((current === "filenext" ? "✓ " : "") + "☁️ FileNext", "prefdest:filenext").row()
+    .text((current === "both" ? "✓ " : "") + "🔁 Both", "prefdest:both");
+}
 const pendingSearch = new Set();
 const providers = [
   { key: "xfeed", hosts: ["xfeed.com", "www.xfeed.com"], provider: xfeed },
@@ -439,7 +450,7 @@ async function runBatch(ctx, maxItems, destination = "telegram") {
 
 bot.command("start", async ctx => {
   if (!isAllowed(ctx)) return ctx.reply("Access denied.");
-  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and receive them directly in Telegram.\n\nUse <code>/search keyword</code> or send a supported website page URL.", { parse_mode: "HTML" });
+  await ctx.reply("🎬 <b>BEGG</b>\nSearch videos and choose where they are uploaded.\n\n📤 Current upload destination: <b>" + destinationLabel(destinationFor(ctx.chat.id)) + "</b>\n\nUse <code>/search keyword</code> or send a supported website page URL.\nUse <code>/destination</code> to change your default upload destination.", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Upload destination", "settings:destination") });
 });
 function sourceKeyboard() {
   return new InlineKeyboard()
@@ -457,14 +468,14 @@ bot.command("search", async ctx => {
   }
   await runSearch(ctx, query);
 });
-bot.command("source", async ctx => {
+bot.command("destination", async ctx => {\n  if (!isAllowed(ctx)) return;\n  const current = destinationFor(ctx.chat.id);\n  await ctx.reply("📤 <b>Default upload destination</b>\\n\\nCurrent: <b>" + destinationLabel(current) + "</b>\\n\\nChoose where BEGG should upload videos by default. You can still override this for individual downloads and batches.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });\n});\nbot.command("settings", async ctx => {\n  if (!isAllowed(ctx)) return;\n  const current = destinationFor(ctx.chat.id);\n  await ctx.reply("⚙️ <b>BEGG Settings</b>\\n\\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: new InlineKeyboard().text("📤 Change upload destination", "settings:destination") });\n});\nbot.command("source", async ctx => {
   if (!isAllowed(ctx)) return;
   pendingSearch.add(ctx.chat.id);
   await ctx.reply("🌐 <b>Select your default search source</b>", {
     parse_mode: "HTML", reply_markup: sourceKeyboard()
   });
 });
-bot.command("help", async ctx => {
+bot.callbackQuery(/^settings:destination$/, async ctx => {\n  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });\n  await ctx.answerCallbackQuery();\n  const current = destinationFor(ctx.chat.id);\n  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, "📤 <b>Default upload destination</b>\\n\\nCurrent: <b>" + destinationLabel(current) + "</b>\\n\\nChoose your preferred destination:", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });\n});\nbot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {\n  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });\n  const destination = ctx.callbackQuery.data.split(":")[1];\n  selectedDestinations.set(ctx.chat.id, destination);\n  await ctx.answerCallbackQuery({ text: "Default set to " + destinationLabel(destination) });\n  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, "✅ <b>Upload destination updated</b>\\n\\nDefault destination: <b>" + destinationLabel(destination) + "</b>\\n\\nNew downloads and batches will use this destination unless you choose another.", { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });\n});\nbot.command("help", async ctx => {
   if (!isAllowed(ctx)) return;
   await ctx.reply("Commands:\n/search — choose a website, then enter a keyword\n/search keyword — search using your selected website\n/source — change the default website\nYou can also send a supported listing URL directly.\n/start — open BEGG");
 });

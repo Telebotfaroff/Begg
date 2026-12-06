@@ -29,7 +29,7 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 ## Batch collection
 
-Use `/search` to open the interactive website selector (Xfeed, JustPorn or WatchPorn), then send your keyword. `/source` changes your default source. You can also use `/search keyword` with the currently selected source. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+Send `/start` to open the inline BEGG Control Center. Use **Search videos** to choose Xfeed, JustPorn or WatchPorn, or **Paste website URL** to inspect a supported page. After choosing a source, send a keyword or listing URL. You can also send a supported website URL or keyword directly without opening a command. Result cards include Previous/Next, Download, Download All and a Home button. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
 
@@ -78,7 +78,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 
 ## Google Colab
 
-Open the branch-specific notebook using the Colab link at the top of this README. Add `BOT_TOKEN`, `API_ID` and `API_HASH` in Colab Secrets, and enable notebook access for them. `DATABASE_URL` is optional; add it if you want persistent batch history. Run the cells from top to bottom and enter your Telegram numeric user ID when prompted.
+Open the branch-specific notebook using the Colab link at the top of this README. Add `BOT_TOKEN`, `API_ID` and `API_HASH` in Colab Secrets, and enable notebook access for them. `DATABASE_URL` is optional; add it if you want persistent batch history, user access and preferences. Owner ID 7367490186 is built in. Run the cells from top to bottom.
 
 The notebook installs Node.js dependencies, yt-dlp, FFmpeg, aria2 and the pinned WZGram worker requirements. It checks out the `telegram` branch.
 
@@ -96,7 +96,7 @@ npm start
 
 ## Safety and operations
 
-- Owner ID 7367490186 is always authorized. The owner can grant/revoke access with /allow ID and /deny ID; use /users to list allowed accounts.
+- Owner ID 7367490186 is always authorized. Open **Manage users** in the inline Control Center to grant or revoke access; slash-command aliases remain available.
 - Access changes persist across restarts when DATABASE_URL is configured.
 - Never commit `.env`, database credentials, Telegram sessions or downloaded media.
 - Downloads are temporary and are removed after a successful Telegram upload.

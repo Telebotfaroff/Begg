@@ -166,9 +166,11 @@ async function startDownload(ctx, index) {
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
         status: "Downloading to Colab",
-        detail: "Source: Xfeed · Engine: yt-dlp with automatic fallback"
+        detail: "Source: " + (sessions.get(chatId)?.sourceKey || "selected provider") + " · Download engine: " + (details.downloadStrategy || "yt-dlp / HTTP fallback")
       });
-      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
+      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
+        console.warn("[BEGG] Download progress notification update failed:", error.message);
+      });
     });
 
     const downloadFinishedAt = Date.now();

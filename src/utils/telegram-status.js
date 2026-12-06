@@ -24,13 +24,15 @@ export function createTelegramStatusEditor(api, chatId, initialMessageId, {
           return;
         } catch (error) {
           const description = String(error?.description || error?.message || error);
-          const retryAfter = Number(error?.parameters?.retry_after || error?.error?.parameters?.retry_after || 0);
+          const retryAfterRaw = error?.parameters?.retry_after ?? error?.error?.parameters?.retry_after;
+          const hasRetryAfter = retryAfterRaw !== undefined && retryAfterRaw !== null && Number.isFinite(Number(retryAfterRaw));
+          const retryAfter = hasRetryAfter ? Math.max(0, Number(retryAfterRaw)) : 0;
           if (/message is not modified/i.test(description)) {
             lastText = content;
             lastEditAt = Date.now();
             return;
           }
-          if (retryAfter > 0 && attempt < maxRateLimitRetries) {
+          if ((hasRetryAfter || /too many requests|flood control/i.test(description)) && attempt < maxRateLimitRetries) {
             console.warn("[BEGG] Telegram rate limit; retrying status update after", retryAfter, "seconds.");
             await sleep((retryAfter + 0.25) * 1000);
             continue;

@@ -18,4 +18,8 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: node scripts/smoke-xfeed.js
+      - name: Download and validate a real MP4 sample
+        run: node scripts/test-download-xfeed.js

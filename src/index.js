@@ -108,7 +108,7 @@ async function startDownload(ctx, index, options = {}) {
       console.log("[BEGG] Media resolved:", details.id, "attempt:", attempt, "strategy:", details.downloadStrategy || "aria2/axios",
         "direct:", !!details.directUrl, "HLS:", !!details.hlsUrl);
       await statusEditor.editMessageText(chatId, status.message_id,
-        "🟠 <b>BEGG · MEDIA FOUND</b>\\n\\n📄 <b>" + title + "</b>\\n\\n🔗 Media URL extracted. Checking server range support and starting download…",
+        "🟠 <b>BEGG · MEDIA FOUND</b>\n\n📄 <b>" + title + "</b>\n\n🔗 Media URL extracted. Checking server range support and starting download…",
         { parse_mode: "HTML" }).catch(() => {});
       lastUpdate = 0;
       try {
@@ -145,7 +145,7 @@ async function startDownload(ctx, index, options = {}) {
         console.warn("[BEGG] Download attempt " + attempt + " failed:", error.message);
         if (attempt === 2) throw error;
         await statusEditor.editMessageText(chatId, status.message_id,
-          "🔄 <b>BEGG · REFRESHING MEDIA URL</b>\\n\\n📄 <b>" + title + "</b>\\n\\nThe first response was invalid. Fetching a fresh JustPorn player URL and retrying…",
+          "🔄 <b>BEGG · REFRESHING MEDIA URL</b>\n\n📄 <b>" + title + "</b>\n\nThe first response was invalid. Fetching a fresh JustPorn player URL and retrying…",
           { parse_mode: "HTML" }).catch(() => {});
       }
     }

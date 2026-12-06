@@ -14,46 +14,85 @@ const parseBytes = value => {
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
+function formatProgressBytes(bytes) {
+  const value = Number(bytes) || 0;
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let size = value, index = 0;
+  while (size >= 1024 && index < units.length - 1) { size /= 1024; index++; }
+  return size.toFixed(index === 0 ? 0 : 2) + " " + units[index];
+}
+
+function formatProgressEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "unknown";
+  const value = Math.ceil(seconds), hours = Math.floor(value / 3600);
+  const minutes = Math.floor((value % 3600) / 60), secs = value % 60;
+  return hours ? hours + "h " + minutes + "m" : minutes ? minutes + "m " + secs + "s" : secs + "s";
+}
+
 function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, referer = "https://www.justporn.com/") {
   return new Promise((resolve, reject) => {
+    const connections = process.env.DOWNLOAD_CONNECTIONS || "8";
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
       "--file-allocation=none", "--max-tries=5", "--retry-wait=2",
       "--connect-timeout=20", "--timeout=60", "--lowest-speed-limit=32K",
-      "--max-connection-per-server=" + (process.env.DOWNLOAD_CONNECTIONS || "8"),
-      "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
+      "--max-connection-per-server=" + connections,
+      "--split=" + connections, "--min-split-size=1M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
       "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
       "--header=Referer: " + referer, "--dir=" + directory, "--out=" + filename,
       url
     ];
-    const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
+    // aria2 can write its live console readout to stdout or stderr depending
+    // on the build/runtime. Capture both; never discard stdout.
+    const child = spawn("aria2c", args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "", lastLogAt = 0, lastProgress = null;
+    const buffers = { stdout: "", stderr: "" };
+
+    const consume = (stream, chunk) => {
+      buffers[stream] += chunk.toString();
+      const lines = buffers[stream].split(/[\r\n]+/);
+      buffers[stream] = lines.pop() || "";
+      for (let line of lines) {
+        line = line.replace(/\x1B\[[0-9;]*[A-Za-z]/g, "").trim();
+        if (!line) continue;
+        // Standard aria2 readout: 12MiB/100MiB(12%) CN:8 DL:1.2MiB ETA:7s
+        const match = line.match(/(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\s*\/\s*(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\s*\((\d+)%\).*?\bDL:\s*([\d.]+\s*(?:B|KiB|MiB|GiB|TiB)?)(?:\s+ETA:\s*([^\]\s]+))?/i);
+        if (!match) continue;
+        const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);
+        if (!total) continue;
+        const eta = speed > 0 ? Math.max(0, total - current) / speed : null;
+        lastProgress = { current, total, speed, eta, percent: Number(match[3]), unit: "bytes" };
+        onProgress(lastProgress);
+        const now = Date.now();
+        if (now - lastLogAt >= 2000) {
+          console.log("[BEGG] Download:", match[3] + "%",
+            "|", formatProgressBytes(current) + " / " + formatProgressBytes(total),
+            "|", formatProgressBytes(speed) + "/s",
+            "| ETA:", formatProgressEta(eta));
+          lastLogAt = now;
+        }
+      }
+    };
+
+    child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
+    child.stdout.on("data", chunk => consume("stdout", chunk));
     child.stderr.on("data", chunk => {
       stderr += chunk;
       if (stderr.length > 12000) stderr = stderr.slice(-8000);
-      // aria2 emits progress using carriage returns as well as newlines.
-      // Parse each rendered line separately; stderr chunks are not guaranteed
-      // to align with one complete progress update.
-      const lines = chunk.toString().split(/[\r\n]+/).filter(Boolean);
-      for (const line of lines) {
-        const match = line.match(/(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\/(\d+(?:\.\d+)?\s*(?:B|KiB|MiB|GiB|TiB))\s*\((\d+)%\).*?DL:\s*([\d.]+\s*(?:B|KiB|MiB|GiB|TiB)?)\s*ETA:\s*([^\]\s]+)/i);
-        if (!match) continue;
-        const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);
-        const now = Date.now();
-        lastBytes = current; lastAt = now; lastSpeed = speed;
-        const eta = speed > 0 ? Math.max(0, total - current) / speed : null;
-        onProgress({ current, total, speed, eta, unit: "bytes" });
-      }
-      if (lastBytes && Date.now() - lastAt > 1000) {
-        onProgress({ current: lastBytes, total: 0, speed: lastSpeed, eta: null, unit: "bytes" });
-      }
+      consume("stderr", chunk);
     });
     child.on("error", reject);
     child.on("close", code => {
-      if (code === 0) resolve();
-      else reject(new Error("aria2c failed (exit " + code + "): " + stderr.slice(-1000)));
+      for (const stream of ["stdout", "stderr"]) {
+        const tail = buffers[stream].trim();
+        if (tail) consume(stream, "\n");
+      }
+      if (code === 0) {
+        if (lastProgress) console.log("[BEGG] Download process finished; validating downloaded file…");
+        resolve();
+      } else reject(new Error("aria2c failed (exit " + code + "): " + stderr.slice(-1000)));
     });
   });
 }

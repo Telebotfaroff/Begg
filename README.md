@@ -16,6 +16,9 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 - Sequential download → validation → Telegram upload → temporary-file cleanup
 - yt-dlp primary downloader with the existing Xfeed direct/HLS fallback
 - WZGram MTProto uploader with video metadata and progress reporting
+- Per-video and batch upload destination selector: Telegram, FileNext or both
+- FileNext API integration with simple uploads for smaller files and chunked uploads for files over 90 MiB
+- Dual delivery reuses one downloaded file and reports each destination's result independently
 - Optional PostgreSQL persistence for batch history, discovered videos, jobs and source checkpoints
 - Separate website-provider adapters under `src/providers/`
 
@@ -24,6 +27,12 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 Use `/search` to open the interactive website selector (Xfeed, JustPorn or WatchPorn), then send your keyword. `/source` changes your default source. You can also use `/search keyword` with the currently selected source. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
+
+## FileNext uploads
+
+Add `FILENEXT_API_KEY` to Colab Secrets or the hosting environment using a key created from the FileNext developer dashboard. It is optional when using Telegram-only delivery. When downloading an individual result, choose **Telegram**, **FileNext**, or **Both**. Batch runs ask for the same destination choice after selecting the batch size. BEGG downloads each video once; **Both** sends the same local file to WZGram and FileNext in parallel.
+
+FileNext uploads use the simple multipart endpoint for files up to 90 MiB and the chunked API for larger files. Chunk parts are retried independently; if a chunked upload is interrupted, BEGG reports the FileNext upload ID so the upload can be resumed. Successful deliveries return the FileNext share URL in the bot status message. If one destination fails while the other succeeds, the local file is retained for a manual retry.
 
 ## PostgreSQL (Layerbase or any standard PostgreSQL)
 
@@ -51,6 +60,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `BOT_TOKEN` | Yes | Telegram bot token |
 | `API_ID` | Yes | Telegram API ID |
 | `API_HASH` | Yes | Telegram API Hash |
+| `FILENEXT_API_KEY` | No | FileNext Developer API key; required only when FileNext is selected |
 | `ALLOWED_USERS` | Yes | Your Telegram numeric user ID (comma-separated IDs if needed) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
 | `DOWNLOAD_WORKERS` | No | Concurrent individual download jobs, default 2 (maximum 4) |

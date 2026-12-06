@@ -53,7 +53,7 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
   if (fileInfo.size <= SIMPLE_LIMIT) {
     const bytes = await readFile(path);
     const form = new FormData();
-    form.set("file", new Blob([bytes]), name);
+    form.set("file", new Blob([bytes], { type: "video/mp4" }), name);
     form.set("name", name);
     const response = await fetch(API + "/upload", {
       method: "POST",

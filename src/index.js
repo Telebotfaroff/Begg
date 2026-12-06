@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { Bot, InlineKeyboard } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
 import { xfeed } from "./providers/xfeed.js";
@@ -26,6 +26,9 @@ const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
 const selectedSources = new Map();
 const selectedDestinations = new Map();
+const channelConfigs = new Map();
+const pendingChannelSetup = new Map();
+let botUserId = null;
 const defaultDestination = process.env.DEFAULT_UPLOAD_DESTINATION || "telegram";
 const validDestinations = new Set(["telegram", "filenext", "both"]);
 function destinationFor(chatId) { return selectedDestinations.get(chatId) || defaultDestination; }
@@ -56,6 +59,39 @@ mkdirSync(storage, { recursive: true });
 
 if (!allowedUsers.size) throw new Error("ALLOWED_USERS must contain your Telegram user ID. BEGG is private by default.");
 const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
+async function getChannelConfig(userId) {
+  const key = String(userId);
+  if (channelConfigs.has(key)) return channelConfigs.get(key);
+  const config = {
+    telegram: process.env.TELEGRAM_UPLOAD_CHANNEL_ID || "",
+    filenext: process.env.FILENEXT_LINK_CHANNEL_ID || ""
+  };
+  if (databaseReady) {
+    const saved = await store.getUserSettings(key);
+    if (Object.hasOwn(saved, "telegram_upload_channel")) config.telegram = saved.telegram_upload_channel;
+    if (Object.hasOwn(saved, "filenext_link_channel")) config.filenext = saved.filenext_link_channel;
+  }
+  channelConfigs.set(key, config);
+  return config;
+}
+async function saveChannelConfig(userId, kind, value) {
+  const config = await getChannelConfig(userId);
+  config[kind] = String(value || "");
+  channelConfigs.set(String(userId), config);
+  if (databaseReady) {
+    const key = kind === "telegram" ? "telegram_upload_channel" : "filenext_link_channel";
+    await store.setUserSetting(userId, key, config[kind]);
+  }
+  return config;
+}
+function channelLabel(value) { return value ? escapeHtml(String(value)) : "Not configured (sends to your private chat)"; }
+function channelsKeyboard() {
+  return new InlineKeyboard()
+    .text("🎬 Set Telegram video channel", "channel:set:telegram").row()
+    .text("🔗 Set FileNext link channel", "channel:set:filenext").row()
+    .text("♻️ Clear Telegram channel", "channel:clear:telegram").row()
+    .text("♻️ Clear FileNext channel", "channel:clear:filenext");
+}
 const makeBar = (index, count, mode) => {
   const keyboard = new InlineKeyboard();
   if (count > 1) keyboard.text("⬅️ Previous", "page:prev").text((index + 1) + "/" + count, "page:noop").text("Next ➡️", "page:next").row();
@@ -74,6 +110,52 @@ function isTelegramPhotoUrl(value) {
   }
 }
 
+async function fetchThumbnail(video) {
+  const url = video?.thumbnail;
+  if (!isTelegramPhotoUrl(url)) return null;
+  try {
+    const response = await fetch(url, {
+      headers: {
+        "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+        ...(video.url ? { referer: video.url } : {})
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const contentType = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
+    if (!contentType.startsWith("image/")) throw new Error("Thumbnail URL did not return an image");
+    const declaredSize = Number(response.headers.get("content-length") || 0);
+    if (declaredSize > 8 * 1024 * 1024) throw new Error("Thumbnail exceeds 8 MB");
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (!buffer.length || buffer.length > 8 * 1024 * 1024) throw new Error("Thumbnail is empty or too large");
+    const extension = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+    return { buffer, filename: "begg-thumbnail." + extension };
+  } catch (error) {
+    console.warn("[BEGG] Website thumbnail fetch failed:", error.message);
+    return null;
+  }
+}
+
+async function postFileNextLink(target, details, result) {
+  const url = String(result.share_url || "");
+  if (!url) throw new Error("FileNext did not return a share URL.");
+  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\n\n🎬 <b>" +
+    escapeHtml(String(details.title || "Untitled video").slice(0, 180)) + "</b>" +
+    (details.duration ? "\n⏱ " + escapeHtml(String(details.duration)) : "") +
+    (details.sourceKey ? "\n🌐 " + escapeHtml(String(details.sourceKey)) : "") +
+    "\n\n🔗 <a href=\"" + escapeHtml(url) + "\">Open FileNext video</a>";
+  const thumb = await fetchThumbnail(details);
+  if (thumb) {
+    try {
+      await bot.api.sendPhoto(target, new InputFile(thumb.buffer, thumb.filename), { caption, parse_mode: "HTML" });
+      return;
+    } catch (error) {
+      console.warn("[BEGG] FileNext channel thumbnail post failed; sending link text:", error.message);
+    }
+  }
+  await bot.api.sendMessage(target, caption, { parse_mode: "HTML", link_preview_options: { is_disabled: false } });
+}
+
 async function showResult(chatId, messageId, index) {
   const state = sessions.get(chatId);
   if (!state?.videos.length) return;
@@ -82,54 +164,49 @@ async function showResult(chatId, messageId, index) {
   const video = state.videos[nextIndex];
   const caption = videoCaption(video, nextIndex, state.total);
   const reply_markup = makeBar(nextIndex, state.videos.length, state.mode);
-  const photoUrl = isTelegramPhotoUrl(video.thumbnail) ? video.thumbnail : null;
+  const thumb = await fetchThumbnail(video);
 
-  if (messageId) {
-    if (photoUrl) {
-      try {
-        await bot.api.editMessageMedia(chatId, messageId,
-          { type: "photo", media: photoUrl, caption, parse_mode: "HTML" },
-          { reply_markup });
-        return;
-      } catch (error) {
-        console.warn("[BEGG] Thumbnail edit failed; falling back to caption:", error.message);
-      }
-    }
+  if (messageId && thumb) {
     try {
-      await bot.api.editMessageCaption(chatId, messageId,
-        { caption, parse_mode: "HTML", reply_markup });
+      await bot.api.editMessageMedia(chatId, messageId,
+        { type: "photo", media: new InputFile(thumb.buffer, thumb.filename), caption, parse_mode: "HTML" },
+        { reply_markup });
       return;
     } catch (error) {
-      console.warn("[BEGG] Caption edit failed; sending a fresh result card:", error.message);
+      console.warn("[BEGG] Website thumbnail edit failed; replacing result message:", error.message);
     }
+  } else if (messageId) {
+    console.warn("[BEGG] No usable website thumbnail; replacing previous result card with text.");
   }
 
-  if (photoUrl) {
+  if (messageId) await bot.api.deleteMessage(chatId, messageId).catch(() => {});
+  if (thumb) {
     try {
-      await bot.api.sendPhoto(chatId, photoUrl, { caption, parse_mode: "HTML", reply_markup });
+      await bot.api.sendPhoto(chatId, new InputFile(thumb.buffer, thumb.filename), { caption, parse_mode: "HTML", reply_markup });
       return;
     } catch (error) {
-      console.warn("[BEGG] Thumbnail send failed; sending text result:", error.message);
+      console.warn("[BEGG] Website thumbnail send failed; showing text card:", error.message);
     }
   }
   await bot.api.sendMessage(chatId, caption, { parse_mode: "HTML", reply_markup });
 }
 
 
-async function deliverFile({ destination, chatId, file, details, onStatus }) {
+async function deliverFile({ destination, chatId, file, details, channels, onStatus }) {
   const jobs = [];
   if (destination === "telegram" || destination === "both") {
     jobs.push((async () => {
       await onStatus?.("Starting Telegram upload");
+      const target = channels?.telegram || chatId;
       await uploader.upload({
-        chatId, path: file.path, caption: details.title,
+        chatId: target, path: file.path, caption: details.title,
         duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
         width: details.width || file.metadata?.width,
         height: details.height || file.metadata?.height,
         thumbnail: details.thumbnail,
-        onProgress: (current, total) => onStatus?.("Telegram", current, total || file.size)
+        onProgress: (current, total) => onStatus?.("Telegram channel", current, total || file.size)
       });
-      return { destination: "Telegram", url: null };
+      return { destination: "Telegram", target, url: null };
     })());
   }
   if (destination === "filenext" || destination === "both") {
@@ -139,7 +216,15 @@ async function deliverFile({ destination, chatId, file, details, onStatus }) {
         name: file.filename,
         onProgress: (current, total) => onStatus?.("FileNext", current, total || file.size)
       });
-      return { destination: "FileNext", url: result.share_url, fileId: result.file_id };
+      const target = channels?.filenext || chatId;
+      let postError = null;
+      try {
+        await postFileNextLink(target, details, result);
+      } catch (error) {
+        postError = error;
+        console.warn("[BEGG] FileNext uploaded but link-channel posting failed:", error.message);
+      }
+      return { destination: "FileNext", url: result.share_url, fileId: result.file_id, target, postError };
     })());
   }
   const settled = await Promise.allSettled(jobs);

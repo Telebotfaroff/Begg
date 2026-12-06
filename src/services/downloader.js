@@ -96,7 +96,7 @@ async function probeVideo(filePath) {
       if (code !== 0) return resolve({});
       try {
         const data = JSON.parse(output), stream = (data.streams || []).find(item => item.codec_type === "video") || {};
-        resolve({ duration: Number(data.format?.duration) || 0, width: Number(stream.width) || undefined, height: Number(stream.height) || undefined });
+        resolve({ duration: Number(data.format?.duration) || 0, hasVideo: !!stream.width || !!stream.height, width: Number(stream.width) || undefined, height: Number(stream.height) || undefined });
       } catch { resolve({}); }
     });
   });
@@ -182,6 +182,18 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
     if (!size) throw new Error("Downloaded file is empty.");
     if (size >= maxBytes) throw new Error("Download reached MAX_DOWNLOAD_MB and may be incomplete.");
     const metadata = await probeVideo(outputPath);
+    const expectedDuration = Number(video.durationSeconds) || 0;
+    if (!metadata.hasVideo || !metadata.duration) {
+      throw new Error("Downloaded response is not a valid video file (no playable video stream).");
+    }
+    if (size < 100 * 1024 && expectedDuration > 30) {
+      throw new Error("JustPorn returned a tiny placeholder response instead of the video.");
+    }
+    if (expectedDuration > 30 && metadata.duration < expectedDuration * 0.75) {
+      throw new Error("Downloaded video is incomplete or playback-limited (" +
+        Math.round(metadata.duration) + "s received; expected about " +
+        Math.round(expectedDuration) + "s).");
+    }
     return { path: outputPath, size, filename, metadata };
   } catch (error) { try { unlinkSync(outputPath); } catch {} throw error; }
 }
@@ -237,6 +249,15 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
 
 export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}) {
   mkdirSync(directory, { recursive: true });
+
+  // JustPorn's signed MP4 endpoints work best with the direct aria2/HTTP path.
+  // Match the known-good Justp branch instead of sending these URLs through yt-dlp.
+  if (video.downloadStrategy === "aria2") {
+    console.log("[BEGG] JustPorn direct download: aria2/HTTP with video-page Referer");
+    const result = await fallbackDownloadVideo(video, directory, onProgress);
+    return { ...result, downloader: video.directUrl ? "aria2/axios" : "ffmpeg" };
+  }
+
   const stem = safeName(video.title) + "-" + (video.id || randomUUID());
   const outputBase = join(directory, stem);
   const maxBytes = Number(process.env.MAX_DOWNLOAD_MB || 1800) * 1024 * 1024;

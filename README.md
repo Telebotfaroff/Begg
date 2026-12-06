@@ -16,10 +16,11 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 - Sequential download → validation → Telegram upload → temporary-file cleanup
 - yt-dlp primary downloader with the existing Xfeed direct/HLS fallback
 - WZGram MTProto uploader with video metadata and progress reporting
-- Per-video and batch upload destination selector: Telegram, FileNext or both
+- Saved default upload destination: each user chooses Telegram, FileNext or both once; individual downloads and batches use it automatically
 - Separate Telegram video-upload and FileNext share-link channels, configurable with `/channels`
 - Channel permission validation; BEGG checks that it is an administrator before saving a channel
-- PostgreSQL-persisted per-user channel settings, with environment-variable fallback
+- PostgreSQL-persisted per-user channel settings and upload destination preferences
+- Owner-only access management: /allow ID, /deny ID and /users; owner ID is fixed to 7367490186
 - Source-site thumbnails extracted from lazy-loaded image attributes, Open Graph/Twitter metadata and video poster fields; thumbnails are fetched with the page Referer and displayed as Telegram result cards
 - FileNext API integration with simple uploads for smaller files and chunked uploads for files over 90 MiB
 - Dual delivery reuses one downloaded file and reports each destination's result independently
@@ -34,7 +35,7 @@ The collection engine is provider-agnostic. Each provider is selected from the s
 
 ## FileNext uploads
 
-Add `FILENEXT_API_KEY` to Colab Secrets or the hosting environment using a key created from the FileNext developer dashboard. It is optional when using Telegram-only delivery. Use `/channels` in Telegram to configure two separate output channels: the Telegram video channel receives the actual video file, while the FileNext link channel receives a thumbnail/title card containing the FileNext share URL. Add BEGG as an administrator in each channel first. The bot verifies its administrator and posting permissions before accepting the channel. Channel selections are saved in PostgreSQL when `DATABASE_URL` is configured; otherwise they last for the current runtime. You can also set `TELEGRAM_UPLOAD_CHANNEL_ID` and `FILENEXT_LINK_CHANNEL_ID` in Colab Secrets as persistent environment defaults. When downloading an individual result, choose **Telegram**, **FileNext**, or **Both**. Batch runs ask for the same destination choice after selecting the batch size. BEGG downloads each video once; **Both** sends the same local file to WZGram and FileNext in parallel.
+Add `FILENEXT_API_KEY` to Colab Secrets or the hosting environment using a key created from the FileNext developer dashboard. It is optional when using Telegram-only delivery. Use `/channels` in Telegram to configure two separate output channels: the Telegram video channel receives the actual video file, while the FileNext link channel receives a thumbnail/title card containing the FileNext share URL. Add BEGG as an administrator in each channel first. The bot verifies its administrator and posting permissions before accepting the channel. Channel selections are saved in PostgreSQL when `DATABASE_URL` is configured; otherwise they last for the current runtime. You can also set `TELEGRAM_UPLOAD_CHANNEL_ID` and `FILENEXT_LINK_CHANNEL_ID` in Colab Secrets as persistent environment defaults. Set your default once with /destination. Individual downloads and batches then use that saved destination automatically; change it any time with /destination. BEGG downloads each video once; **Both** sends the same local file to WZGram and FileNext in parallel.
 
 FileNext uploads use the simple multipart endpoint for files up to 90 MiB and the chunked API for larger files. Chunk parts are retried independently; if a chunked upload is interrupted, BEGG reports the FileNext upload ID so the upload can be resumed. Successful deliveries return the FileNext share URL in the bot status message. If one destination fails while the other succeeds, the local file is retained for a manual retry.
 
@@ -67,7 +68,8 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `FILENEXT_API_KEY` | No | FileNext Developer API key; required only when FileNext is selected |
 | `TELEGRAM_UPLOAD_CHANNEL_ID` | No | Telegram channel ID for actual video uploads; BEGG must be an administrator |
 | `FILENEXT_LINK_CHANNEL_ID` | No | Telegram channel ID for FileNext share-link cards; BEGG must be an administrator |
-| `ALLOWED_USERS` | Yes | Your Telegram numeric user ID (comma-separated IDs if needed) |
+| `ALLOWED_USERS` | No | Optional additional Telegram user IDs; owner ID 7367490186 is always enabled |
+| `DEFAULT_UPLOAD_DESTINATION` | No | telegram, filenext or both (default: telegram) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
 | `DOWNLOAD_WORKERS` | No | Concurrent individual download jobs, default 2 (maximum 4) |
 | `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
@@ -94,7 +96,8 @@ npm start
 
 ## Safety and operations
 
-- `ALLOWED_USERS` is mandatory; the bot refuses to start without an allowlist.
+- Owner ID 7367490186 is always authorized. The owner can grant/revoke access with /allow ID and /deny ID; use /users to list allowed accounts.
+- Access changes persist across restarts when DATABASE_URL is configured.
 - Never commit `.env`, database credentials, Telegram sessions or downloaded media.
 - Downloads are temporary and are removed after a successful Telegram upload.
 - The current batch runner is sequential by design; worker tuning and automatic scheduled monitoring will be added as separate stages.

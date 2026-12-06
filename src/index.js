@@ -200,7 +200,7 @@ async function fetchThumbnail(video) {
 async function resolveFileNextPostMetadata(details = {}, result = {}) {
   const metadata = { ...details };
   const sourceUrl = String(details.url || details.sourceUrl || "");
-  if ((!metadata.title || !metadata.thumbnail) && /^https?:\\/\\//i.test(sourceUrl)) {
+  if ((!metadata.title || !metadata.thumbnail) && /^https?:\/\//i.test(sourceUrl)) {
     try {
       const response = await fetch(sourceUrl, {
         headers: {
@@ -235,11 +235,11 @@ async function postFileNextLink(target, details = {}, result = {}) {
   const url = String(result.share_url || result.url || "");
   if (!url) throw new Error("FileNext did not return a share URL.");
   const metadata = await resolveFileNextPostMetadata(details, result);
-  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\\n\\n🎬 <b>" +
+  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\n\n🎬 <b>" +
     escapeHtml(metadata.title) + "</b>" +
-    (metadata.duration ? "\\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
-    (metadata.sourceKey ? "\\n🌐 " + escapeHtml(String(metadata.sourceKey)) : "") +
-    "\\n\\n🔗 <a href=\\\"" + escapeHtml(url) + "\\">Open FileNext video</a>";
+    (metadata.duration ? "\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
+    (metadata.sourceKey ? "\n🌐 " + escapeHtml(String(metadata.sourceKey)) : "") +
+    '\n\n🔗 <a href="' + escapeHtml(url) + '">Open FileNext video</a>';
   const thumb = await fetchThumbnail(metadata);
   if (thumb) {
     try {

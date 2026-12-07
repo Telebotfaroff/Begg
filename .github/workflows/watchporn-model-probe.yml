@@ -43,7 +43,7 @@ jobs:
             const listing = await watchPorn.collectPage(modelUrl, page, 50);
             expectedPages = page;
             for (const video of listing.videos || []) expected.set(String(video.id), video);
-            if (!listing.hasNext || !(listing.videos || []).length) break;
+            if (!(listing.videos || []).length || !listing.hasNext) break;
           }
 
           const resultIds = new Set(result.videos.map(video => String(video.id)));

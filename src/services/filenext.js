@@ -86,43 +86,64 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
   let transferred = [...(storedResponse.uploaded_parts || upload.uploaded_parts || [])].reduce((sum, part) => sum + Number(part.size || 0), 0);
   onProgress(transferred, fileInfo.size);
   try {
-    let urls = new Map((upload.parts || []).map(part => [Number(part.part_number), part.url]));
+    const urls = new Map((upload.parts || []).map(part => [Number(part.part_number), part.url]));
+    const pending = [];
     for (let number = 1; number <= partCount; number++) {
-      if (completedParts.has(number)) continue;
+      if (!completedParts.has(number) && !urls.has(number)) pending.push(number);
+    }
+    // Fetch signed URLs in API-sized batches before starting parallel workers.
+    for (let i = 0; i < pending.length; i += 20) {
+      const refreshed = await requestJson("/uploads/" + encodeURIComponent(uploadId) + "/parts", {
+        method: "POST", body: { part_numbers: pending.slice(i, i + 20) }
+      });
+      for (const part of refreshed.parts || []) urls.set(Number(part.part_number), part.url);
+    }
+
+    const concurrency = Math.max(1, Math.min(8, Number(process.env.FILENEXT_PART_WORKERS || 4)));
+    let nextIndex = 0;
+    let firstError = null;
+    const uploadPart = async number => {
       const offset = (number - 1) * partSize;
       const length = Math.min(partSize, fileInfo.size - offset);
       const buffer = Buffer.alloc(length);
       const { bytesRead } = await handle.read(buffer, 0, length, offset);
       if (bytesRead !== length) throw new Error("Could not read FileNext upload part " + number + ".");
-      let url = urls.get(number);
       for (let attempt = 0; ; attempt++) {
         try {
+          let url = urls.get(number);
           if (!url) {
-            const wanted = [];
-            for (let n = number; n <= Math.min(partCount, number + 19); n++) if (!completedParts.has(n)) wanted.push(n);
             const refreshed = await requestJson("/uploads/" + encodeURIComponent(uploadId) + "/parts", {
-              method: "POST", body: { part_numbers: wanted }
+              method: "POST", body: { part_numbers: [number] }
             });
-            urls = new Map((refreshed.parts || []).map(part => [Number(part.part_number), part.url]));
-            url = urls.get(number);
+            url = refreshed.parts?.find(part => Number(part.part_number) === number)?.url;
+            if (url) urls.set(number, url);
           }
           if (!url) throw new Error("FileNext did not return a signed URL for part " + number + ".");
           await retryPart(url, buffer, number);
           break;
         } catch (error) {
           urls.delete(number);
-          url = null;
-          if (attempt >= MAX_RETRIES - 1) {
+          if (attempt >= 2) {
             error.message = "FileNext upload interrupted at part " + number + "/" + partCount + " (upload ID " + uploadId + "): " + error.message;
             throw error;
           }
-          await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
+          await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
         }
       }
       completedParts.add(number);
       transferred += length;
       onProgress(Math.min(transferred, fileInfo.size), fileInfo.size);
-    }
+    };
+    const worker = async () => {
+      while (!firstError) {
+        const index = nextIndex++;
+        if (index >= pending.length) return;
+        try { await uploadPart(pending[index]); }
+        catch (error) { firstError ||= error; return; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, () => worker()));
+    if (firstError) throw firstError;
   } catch (error) {
     error.message += " Resume ID: " + uploadId;
     throw error;

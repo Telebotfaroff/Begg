@@ -52,8 +52,8 @@ async def main():
     if missing:
         raise RuntimeError("Missing environment variables: " + ", ".join(missing))
     # Conservative defaults for bot-account big-file uploads to reduce FloodWaits.
-    os.environ.setdefault("WZGRAM_UPLOAD_POOL_BOT", "3")
-    os.environ.setdefault("WZGRAM_UPLOAD_RATE_BOT", "12")
+    os.environ.setdefault("WZGRAM_UPLOAD_POOL_BOT", "1")
+    os.environ.setdefault("WZGRAM_UPLOAD_RATE_BOT", "6")
     log("Upload tuning: bot pool=" + os.environ["WZGRAM_UPLOAD_POOL_BOT"] + ", rate=" + os.environ["WZGRAM_UPLOAD_RATE_BOT"])
     log("Import successful; creating WZGram client.")
     app = Client(

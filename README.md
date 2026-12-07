@@ -55,6 +55,9 @@ On startup, BEGG creates its tables and indexes automatically. Tables include:
 - `begg_videos` — deduplicated source video metadata
 - `begg_jobs` — per-video job state and retry count
 - `begg_source_checkpoints` — source/page monitoring checkpoints
+- `begg_users` — Telegram user profile fields and first/last seen timestamps
+
+Batch rows retain the requester, chat, source URL, search query, selected destination, pages scanned, reported result count, duplicate count and collection metadata. Video rows retain the full provider video object in JSONB alongside indexed title, URL, thumbnail, duration, uploader, studio, categories, tags and models. Job rows retain individual and batch job ownership, chat, source/video IDs, destination, Telegram status message ID, status, attempts, errors, download engine, file name/path/size/media dimensions, stage timestamps, delivery results and additional metadata. Existing databases are upgraded automatically with additive `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` migrations.
 
 If `DATABASE_URL` is absent, the current bot can still run, but batch history will not survive a runtime restart. PostgreSQL credentials belong in Colab Secrets or the hosting provider's environment settings, never in Git.
 

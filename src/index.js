@@ -451,15 +451,15 @@ async function startDownload(ctx, index, destination = null) {
   const sourceKey = session.sourceKey || "xfeed";
   const provider = session.provider;
   const channels = await getChannelConfig(ctx.from.id, sourceKey);
-  const status = await ctx.reply(
-    "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
-    { parse_mode: "HTML" }
-  );
-
   const cancelId = randomUUID();
   const controller = new AbortController();
+  const cancelKeyboard = new InlineKeyboard().text("✖️ Cancel download", "cancel:" + cancelId);
+  const status = await ctx.reply(
+    "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
+    { parse_mode: "HTML", reply_markup: cancelKeyboard }
+  );
+
   activeDownloads.set(cancelId, { controller, ownerId: String(ctx.from.id), chatId, statusMessageId: status.message_id, persistentJobId: null });
-  await ctx.api.editMessageReplyMarkup(chatId, status.message_id, { reply_markup: new InlineKeyboard().text("✖️ Cancel download", "cancel:" + cancelId) }).catch(() => {});
   const persistentJobId = databaseReady ? await store.createIndividualJob({
     ownerTelegramId: ctx.from.id, chatId, statusMessageId: status.message_id,
     sourceKey, video, destination
@@ -472,7 +472,7 @@ async function startDownload(ctx, index, destination = null) {
     const startedAt = Date.now();
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
-      { parse_mode: "HTML" });
+      { parse_mode: "HTML", reply_markup: cancelKeyboard });
     const details = await provider.getVideo(video);
     details.sourceKey = sourceKey;
     if (persistentJobId) await store.updateJobRecord(persistentJobId, {
@@ -496,7 +496,7 @@ async function startDownload(ctx, index, destination = null) {
         status: progress.status || "Downloading to Colab",
         detail: "Source: " + (sessions.get(chatId)?.sourceKey || "selected provider") + " · Download engine: " + (details.downloadStrategy || "yt-dlp / HTTP fallback")
       });
-      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
+      await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML", reply_markup: cancelKeyboard }).catch(error => {
         console.warn("[BEGG] Download progress notification update failed:", error.message);
       });
     }, controller.signal);

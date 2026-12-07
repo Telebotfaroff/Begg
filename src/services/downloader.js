@@ -39,32 +39,33 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
     const child = spawn("aria2c", args, { stdio: ["ignore", "pipe", "pipe"] });
     const abort = () => child.kill("SIGTERM");
     signal?.addEventListener("abort", abort, { once: true });
-    let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
+    let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastSpeed = 0;
+    const consumeAriaProgress = chunk => {
+      // aria2 writes its live console readout to either stream and often uses carriage returns.
+      progressBuffer = (progressBuffer + String(chunk).replace(/\\u001b\\[[0-9;]*[A-Za-z]/g, "")).slice(-12000);
+      const matches = [...progressBuffer.matchAll(/([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\\s*\\/\\s*([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\\s*\\(\\s*(\\d+)%\\s*\\).*?DL:\\s*([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?)(?:\\/s)?(?:.*?ETA:\\s*([^\\]\\s]+))?/ig)];
+      const match = matches.at(-1);
+      if (!match) return;
+      const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);
+      const key = current + ":" + total + ":" + speed + ":" + (match[5] || "");
+      if (key === lastProgressKey) return;
+      lastProgressKey = key;
+      lastBytes = current;
+      lastSpeed = speed;
+      const eta = speed > 0 ? Math.max(0, total - current) / speed : null;
+      onProgress({ current, total, speed, eta, unit: "bytes" });
+    };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
       stdout += chunk;
       if (stdout.length > 12000) stdout = stdout.slice(-8000);
+      consumeAriaProgress(chunk);
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", chunk => {
       stderr += chunk;
       if (stderr.length > 12000) stderr = stderr.slice(-8000);
-      progressBuffer = (progressBuffer + chunk.toString().replace(/\u001b\[[0-9;]*m/g, "")).slice(-6000);
-      const matches = [...progressBuffer.matchAll(/(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\/(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\s*\((\d+)%\).*?DL:\s*([\d.]+\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?)(?:\/s)?\s*ETA:\s*([^\]\s]+)/ig)];
-      const match = matches.at(-1);
-      if (match) {
-        const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);
-        const key = current + ":" + total + ":" + speed;
-        if (key !== lastProgressKey) {
-          lastProgressKey = key;
-          const now = Date.now();
-          lastBytes = current; lastAt = now; lastSpeed = speed;
-          const eta = speed > 0 ? Math.max(0, total - current) / speed : null;
-          onProgress({ current, total, speed, eta, unit: "bytes" });
-        }
-      } else if (lastBytes && Date.now() - lastAt > 1000) {
-        onProgress({ current: lastBytes, total: 0, speed: lastSpeed, eta: null, unit: "bytes" });
-      }
+      consumeAriaProgress(chunk);
     });
     child.on("error", error => { signal?.removeEventListener("abort", abort); reject(signal?.aborted ? abortError() : error); });
     child.on("close", code => {

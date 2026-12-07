@@ -153,7 +153,7 @@ async function downloadAxiosStream(video, outputPath, maxBytes, onProgress, sign
       response.data.destroy();
       throw new Error("JustPorn media endpoint returned HTTP " + response.status + ".");
     }
-    if (!/(video\\/|application\\/octet-stream)/i.test(contentType)) {
+    if (!/(video\/|application\/octet-stream)/i.test(contentType)) {
       response.data.destroy();
       throw new Error("JustPorn returned " + (contentType || "an unknown content type") + " instead of an MP4. The signed download link may have expired.");
     }

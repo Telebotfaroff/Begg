@@ -12,7 +12,7 @@ import { WzgramUploader } from "./services/wzgram.js";
 import { uploadFileNext } from "./services/filenext.js";
 import { collectSearchResults, collectPageResults } from "./services/collection-engine.js";
 import { PostgresStore } from "./services/postgres-store.js";
-import { escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
+import { buildVideoCaption, escapeHtml, formatBytes, formatDuration, progressMessage, videoCaption } from "./utils/format.js";
 
 for (const key of ["BOT_TOKEN", "API_ID", "API_HASH"]) {
   if (!process.env[key]) throw new Error("Missing environment variable: " + key);
@@ -357,7 +357,7 @@ async function deliverFile({ destination, chatId, file, details, channels, onSta
       const target = configuredTarget || chatId;
       if (chatFallback) console.info("[BEGG] No " + (details.sourceKey || "website") + " video channel configured; uploading to requesting chat.");
       await telegramUploadQueue.add(() => uploader.upload({
-        chatId: target, path: file.path, caption: details.title,
+        chatId: target, path: file.path, caption: buildVideoCaption(details, file),
         duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
         width: details.width || file.metadata?.width,
         height: details.height || file.metadata?.height,
@@ -549,7 +549,7 @@ async function startDownload(ctx, index, destination = null) {
     try {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
-        let lastUpdate = 0, lastUploadBytes = 0, lastUploadAt = uploadStarted;
+        const uploadProgressByTarget = new Map();
         const delivery = await deliverFile({
           destination, chatId, file, details, channels,
           onStatus: async (target, current, total) => {

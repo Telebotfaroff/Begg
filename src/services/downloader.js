@@ -192,7 +192,8 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           responseType: "stream",
           timeout: 20000,
           headers: { ...requestHeaders, Range: "bytes=0-0", "Accept-Encoding": "identity" },
-          validateStatus: status => status >= 200 && status < 500
+          validateStatus: status => status >= 200 && status < 500,
+          signal
         });
         const contentRange = String(probe.headers["content-range"] || "");
         const rangeMatch = contentRange.match(/^bytes\s+0-0\/(\d+)$/i);
@@ -224,12 +225,13 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           }
         }
       } else {
-        await downloadAxiosStream(video, outputPath, maxBytes, onProgress);
+        await downloadAxiosStream(video, outputPath, maxBytes, onProgress, signal);
       }
     } else if (video.hlsUrl) {
       await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes, video, signal);
     } else throw new Error("No direct MP4 or HLS URL was found for this video.");
-    throwIfAborted(signal);\n    const size = statSync(outputPath).size;
+    throwIfAborted(signal);
+    const size = statSync(outputPath).size;
     if (!size) throw new Error("Downloaded file is empty.");
     if (size >= maxBytes) throw new Error("Download reached MAX_DOWNLOAD_MB and may be incomplete.");
     const metadata = await probeVideo(outputPath);
@@ -308,8 +310,10 @@ function runYtDlp(video, outputBase, maxBytes, onProgress, signal) {
       if (stderr.length > 12000) stderr = stderr.slice(-8000);
       consumeChunk(chunk, "stderr");
     });
-    child.on("error", reject);
+    child.on("error", error => { signal?.removeEventListener("abort", abort); reject(signal?.aborted ? abortError() : error); });
     child.on("close", code => {
+      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) return reject(abortError());
       if (stdoutBuffer) consumeProgress(stdoutBuffer);
       if (stderrBuffer) consumeProgress(stderrBuffer);
       if (code !== 0) return reject(new Error("yt-dlp failed (exit " + code + "): " + stderr.slice(-1600)));
@@ -323,6 +327,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress, signal) {
 
 export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}, signal) {
   mkdirSync(directory, { recursive: true });
+  throwIfAborted(signal);
 
   // JustPorn's signed MP4 endpoints work best with the direct aria2/HTTP path.
   // Match the known-good Justp branch instead of sending these URLs through yt-dlp.
@@ -346,10 +351,11 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
     return { path: filePath, size, filename: filePath.split("/").pop(), metadata, downloader: "yt-dlp" };
   } catch (error) {
     ytError = error;
+    if (signal?.aborted || error.name === "AbortError") throw abortError();
     for (const name of readdirSync(directory)) if (name.startsWith(stem)) { try { unlinkSync(join(directory, name)); } catch {} }
     console.warn("[BEGG] yt-dlp failed; trying Xfeed direct/HLS fallback:", error.message);
     try {
-      return await fallbackDownloadVideo(video, directory, onProgress);
+      return await fallbackDownloadVideo(video, directory, onProgress, signal);
     } catch (fallbackError) {
       throw new Error("yt-dlp: " + ytError.message + " | Xfeed fallback: " + fallbackError.message);
     }

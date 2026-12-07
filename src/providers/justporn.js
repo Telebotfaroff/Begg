@@ -207,7 +207,7 @@ export class JustPornProvider {
     // Preserve the previously working JustPorn player-media URL as the primary
     // source. The explicit get_file menu links are a fallback because some
     // Colab/CDN sessions receive a tiny playback placeholder from those links.
-    const qualities = playerQualities.length ? playerQualities : downloadQualities;
+    const qualities = [...playerQualities, ...downloadQualities];
     const preferredPlayer = playerQualities.find(item => /1080p/i.test(item.label))
       || playerQualities.find(item => /720p/i.test(item.label))
       || playerQualities.find(item => /480p/i.test(item.label))

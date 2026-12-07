@@ -19,12 +19,16 @@ const parseBytes = value => {
 
 function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, video = {}, signal) {
   return new Promise((resolve, reject) => {
+    const configuredConnections = Number(video.downloadConnections || process.env.DOWNLOAD_CONNECTIONS || 8);
+    const connections = Math.max(1, Math.min(16, Number.isFinite(configuredConnections) ? configuredConnections : 8));
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
-      "--file-allocation=none", "--max-tries=5", "--retry-wait=2",
-      "--connect-timeout=20", "--timeout=60", "--lowest-speed-limit=32K",
-      "--max-connection-per-server=" + (process.env.DOWNLOAD_CONNECTIONS || "8"),
-      "--split=" + (process.env.DOWNLOAD_CONNECTIONS || "8"), "--min-split-size=1M",
+      "--file-allocation=none", "--max-tries=8", "--retry-wait=1",
+      "--connect-timeout=15", "--timeout=45", "--lowest-speed-limit=16K",
+      "--max-connection-per-server=" + connections,
+      "--split=" + connections, "--min-split-size=2M",
+      "--enable-http-keep-alive=true", "--enable-http-pipelining=true",
+      "--stream-piece-selector=geom", "--disk-cache=64M",
       "--summary-interval=1", "--console-log-level=notice", "--show-console-readout=true",
       "--max-download-limit=0", "--header=User-Agent: Mozilla/5.0",
       ...Object.entries(video.httpHeaders || {}).map(([key, value]) => "--header=" + key + ": " + value),
@@ -332,7 +336,10 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
   // JustPorn's signed MP4 endpoints work best with the direct aria2/HTTP path.
   // Match the known-good Justp branch instead of sending these URLs through yt-dlp.
   if (video.downloadStrategy === "aria2") {
-    console.log("[BEGG] JustPorn direct download: aria2/HTTP with video-page Referer");
+    const sourceName = String(video.sourceKey || "direct").toUpperCase();
+    console.log("[BEGG] " + sourceName + " direct download: aria2/HTTP with " +
+      Math.max(1, Math.min(16, Number(video.downloadConnections || process.env.DOWNLOAD_CONNECTIONS || 8))) +
+      " range connections when supported");
     const result = await fallbackDownloadVideo(video, directory, onProgress, signal);
     return { ...result, downloader: video.directUrl ? "aria2/axios" : "ffmpeg" };
   }

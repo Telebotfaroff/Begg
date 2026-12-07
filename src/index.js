@@ -91,10 +91,22 @@ function accessKeyboard(users = []) {
   for (const id of users.filter(id => id !== OWNER_ID).slice(0, 8)) keyboard.text("❌ " + id, "access:revoke:" + id).row();
   return keyboard.text("⬅️ Main menu", "menu:home");
 }
+async function editOrReplyText(ctx, text, options = {}) {
+  const message = ctx.callbackQuery?.message;
+  if (!message) return ctx.reply(text, options);
+  if (typeof message.text === "string") {
+    return ctx.api.editMessageText(ctx.chat.id, message.message_id, text, options);
+  }
+  // Telegram cannot edit a photo/video/sticker as text. Replace it with a text menu.
+  try {
+    await ctx.api.deleteMessage(ctx.chat.id, message.message_id);
+  } catch {}
+  return ctx.reply(text, options);
+}
 async function showHome(ctx, edit = false) {
   const text = "🎬 <b>BEGG CONTROL CENTER</b>\n\nWhat would you like to do?\n\n📤 Default destination: <b>" + destinationLabel(await destinationFor(ctx.from.id)) + "</b>\n🌐 Sources: <b>Xfeed · JustPorn · WatchPorn</b>\n⚡ Downloads and uploads are managed automatically.";
   const options = { parse_mode: "HTML", reply_markup: homeKeyboard(isOwner(ctx)) };
-  if (edit && ctx.callbackQuery?.message) return ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, text, options);
+  if (edit && ctx.callbackQuery?.message) return editOrReplyText(ctx, text, options);
   return ctx.reply(text, options);
 }
 async function showAccessPanel(ctx, edit = false) {
@@ -848,14 +860,14 @@ bot.callbackQuery(/^channel:clear:(watchporn|justporn|xfeed):(telegram|filenext)
   await saveChannelConfig(ctx.from.id, sourceKey, kind, "");
   await ctx.answerCallbackQuery({ text: sourceTitle(sourceKey) + " channel cleared." });
   const panel = await channelPanel(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
+  await editOrReplyText(ctx, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
 bot.callbackQuery(/^channel:noop$/, ctx => ctx.answerCallbackQuery());
 bot.callbackQuery(/^settings:destination$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
   const current = await destinationFor(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+  await editOrReplyText(ctx,
     "📤 <b>Default upload destination</b>\n\nCurrent: <b>" + destinationLabel(current) + "</b>\n\nChoose your preferred destination:",
     { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(current) });
 });
@@ -865,7 +877,7 @@ bot.callbackQuery(/^prefdest:(telegram|filenext|both)$/, async ctx => {
   selectedDestinations.set(String(ctx.from.id), destination);
   if (databaseReady) await store.setUserSetting(ctx.from.id, "default_destination", destination);
   await ctx.answerCallbackQuery({ text: "Default set to " + destinationLabel(destination) });
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+  await editOrReplyText(ctx,
     "✅ <b>Upload destination updated</b>\n\nDefault destination: <b>" + destinationLabel(destination) + "</b>\n\nNew downloads and batches will use this destination unless you choose another.",
     { parse_mode: "HTML", reply_markup: destinationSettingsKeyboard(destination) });
 });
@@ -877,7 +889,7 @@ bot.callbackQuery(/^menu:home$/, async ctx => {
 bot.callbackQuery(/^menu:search$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+  await editOrReplyText(ctx,
     "🌐 <b>Choose a website</b>\n\nSelect a source, then send a keyword or listing URL.",
     { parse_mode: "HTML", reply_markup: sourceKeyboard() });
 });
@@ -890,7 +902,7 @@ bot.callbackQuery(/^menu:settings$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
   const current = await destinationFor(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+  await editOrReplyText(ctx,
     "⚙️ <b>BEGG SETTINGS</b>\n\n📤 Default upload destination: <b>" + destinationLabel(current) + "</b>\n📡 Manage output channels and delivery preferences.",
     { parse_mode: "HTML", reply_markup: settingsKeyboard() });
 });
@@ -1019,7 +1031,7 @@ bot.callbackQuery(/^source:(xfeed|justporn|watchporn)$/, async ctx => {
   selectedSources.set(ctx.chat.id, key);
   pendingSearch.add(ctx.chat.id);
   await ctx.answerCallbackQuery({ text: key + " selected" });
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
+  await editOrReplyText(ctx,
     "✅ <b>" + key + " selected</b>\n\nNow send the keyword you want to search.", { parse_mode: "HTML" });
 });
 bot.callbackQuery(/^page:/, async ctx => {

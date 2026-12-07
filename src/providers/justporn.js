@@ -196,7 +196,7 @@ export class JustPornProvider {
       const size = link.text().match(/[\d,.]+\s*(?:GB|GiB|MB|MiB)/i)?.[0] || "";
       const url = absolute(link.attr("href"));
       return { label, url, size, source: "download" };
-    }).filter(item => item.url && /[?&]download=true(?:&|$)/i.test(item.url));
+    }).filter(item => item.url && /\/get_file\/\d+\//i.test(item.url) && /\.mp4\/?(?:\?|$)/i.test(item.url));
     downloadQualities.sort((a, b) => (Number(b.label.match(/\d+/)?.[0]) || 0) - (Number(a.label.match(/\d+/)?.[0]) || 0));
 
     const playerQualities = [

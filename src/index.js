@@ -3,6 +3,7 @@ import { Bot, InlineKeyboard, InputFile } from "grammy";
 import * as cheerio from "cheerio";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { xfeed } from "./providers/xfeed.js";
 import { justPorn } from "./providers/justporn.js";
 import { watchPorn } from "./providers/watchporn.js";
@@ -31,6 +32,7 @@ const downloadConcurrency = Math.max(1, Math.min(4, Number(process.env.DOWNLOAD_
 const downloadQueue = new PQueue({ concurrency: downloadConcurrency });
 const uploadQueue = new PQueue({ concurrency: 1 });
 const sessions = new Map();
+const activeDownloads = new Map();
 const selectedSources = new Map();
 const selectedDestinations = new Map();
 const channelConfigs = new Map();
@@ -450,11 +452,16 @@ async function startDownload(ctx, index, destination = null) {
     { parse_mode: "HTML" }
   );
 
+  const cancelId = randomUUID();
+  const controller = new AbortController();
+  activeDownloads.set(cancelId, { controller, ownerId: String(ctx.from.id), chatId, statusMessageId: status.message_id, persistentJobId: null });
+  await ctx.api.editMessageReplyMarkup(chatId, status.message_id, { reply_markup: new InlineKeyboard().text("✖️ Cancel download", "cancel:" + cancelId) }).catch(() => {});
   const persistentJobId = databaseReady ? await store.createIndividualJob({
     ownerTelegramId: ctx.from.id, chatId, statusMessageId: status.message_id,
     sourceKey, video, destination
   }) : null;
   if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "queued" });
+  activeDownloads.get(cancelId).persistentJobId = persistentJobId;
 
   const downloadTask = downloadQueue.add(async () => {
     if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "downloading", downloadStartedAt: Date.now() });
@@ -488,7 +495,7 @@ async function startDownload(ctx, index, destination = null) {
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
         console.warn("[BEGG] Download progress notification update failed:", error.message);
       });
-    });
+    }, controller.signal);
 
     const downloadFinishedAt = Date.now();
     if (persistentJobId) await store.updateJobRecord(persistentJobId, {
@@ -502,7 +509,7 @@ async function startDownload(ctx, index, destination = null) {
       "\n\n📤 Destination: <b>" + destination.toUpperCase() + "</b>\n\n⏳ Waiting for upload worker…",
       { parse_mode: "HTML" }).catch(() => {});
     return { details, file, startedAt, downloadFinishedAt };
-  });
+  }, { signal: controller.signal });
 
   downloadTask.then(async ({ details, file, startedAt, downloadFinishedAt }) => {
     try {
@@ -562,13 +569,14 @@ async function startDownload(ctx, index, destination = null) {
         { parse_mode: "HTML" }).catch(() => {});
     }
   }).catch(async error => {
-    if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "failed", error: error.message, metadata: { stage: "download" } }).catch(() => {});
+    const cancelled = controller.signal.aborted || error.name === "AbortError" || /cancelled by user/i.test(error.message);
+    if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: cancelled ? "cancelled" : "failed", error: cancelled ? "Cancelled by user" : error.message, metadata: { stage: "download" } }).catch(() => {});
     console.error("Download failed:", error);
-    await ctx.api.editMessageText(chatId, status.message_id,
-      "❌ <b>BEGG · DOWNLOAD FAILED</b>\n\n📄 <b>" + title + "</b>" +
-      "\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
+    await ctx.api.editMessageText(chatId, status.message_id, cancelled
+      ? "🛑 <b>BEGG · DOWNLOAD CANCELLED</b>\n\n📄 <b>" + title + "</b>\n\nTemporary download stopped and partial files removed."
+      : "❌ <b>BEGG · DOWNLOAD FAILED</b>\n\n📄 <b>" + title + "</b>\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
       { parse_mode: "HTML" }).catch(() => {});
-  });
+  }).finally(() => { activeDownloads.delete(cancelId); });
 }
 
 
@@ -979,6 +987,16 @@ bot.callbackQuery(/^batch:cancel$/, async ctx => {
   await ctx.answerCallbackQuery({ text: "Cancelled." });
   const state = sessions.get(ctx.chat.id);
   if (state?.videos?.length) await showResult(ctx.chat.id, ctx.callbackQuery.message.message_id, state.index || 0);
+});
+bot.callbackQuery(/^cancel:([a-f0-9-]{36})$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const id = ctx.match[1];
+  const task = activeDownloads.get(id);
+  if (!task || task.ownerId !== String(ctx.from.id)) return ctx.answerCallbackQuery({ text: "This download is no longer active.", show_alert: true });
+  if (task.controller.signal.aborted) return ctx.answerCallbackQuery({ text: "Cancellation already requested." });
+  task.controller.abort(new Error("Cancelled by user"));
+  if (task.persistentJobId) await store.updateJobRecord(task.persistentJobId, { status: "cancelled", error: "Cancelled by user" }).catch(() => {});
+  await ctx.answerCallbackQuery({ text: "Stopping download…" });
 });
 bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });

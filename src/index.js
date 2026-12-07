@@ -123,9 +123,9 @@ async function getChannelConfig(userId, sourceKey = "xfeed") {
     const saved = await store.getUserSettings(String(userId));
     const tk = "telegram_upload_channel_" + sourceKey, fk = "filenext_link_channel_" + sourceKey;
     if (Object.hasOwn(saved, tk)) config.telegram = saved[tk];
-    else if (Object.hasOwn(saved, "telegram_upload_channel")) config.telegram = saved.telegram_upload_channel;
+    else if (sourceKey === "xfeed" && Object.hasOwn(saved, "telegram_upload_channel")) config.telegram = saved.telegram_upload_channel;
     if (Object.hasOwn(saved, fk)) config.filenext = saved[fk];
-    else if (Object.hasOwn(saved, "filenext_link_channel")) config.filenext = saved.filenext_link_channel;
+    else if (sourceKey === "xfeed" && Object.hasOwn(saved, "filenext_link_channel")) config.filenext = saved.filenext_link_channel;
   }
   channelConfigs.set(cacheKey, config);
   return config;

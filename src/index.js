@@ -423,11 +423,13 @@ async function runSearch(ctx, query) {
 async function startDownload(ctx, index, destination = null) {
   const chatId = ctx.chat.id;
   destination = destination || await destinationFor(ctx.from.id);
-  const video = sessions.get(chatId)?.videos[index];
+  const session = sessions.get(chatId);
+  const video = session?.videos[index];
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
   const title = escapeHtml(String(video.title).slice(0, 180));
-  const sourceKey = sessions.get(chatId)?.sourceKey || "xfeed";
+  const sourceKey = session.sourceKey || "xfeed";
+  const provider = session.provider;
   const channels = await getChannelConfig(ctx.from.id, sourceKey);
   const status = await ctx.reply(
     "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
@@ -439,8 +441,8 @@ async function startDownload(ctx, index, destination = null) {
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
-    const details = await sessions.get(chatId).provider.getVideo(video);
-    details.sourceKey = sessions.get(chatId)?.sourceKey || "website";
+    const details = await provider.getVideo(video);
+    details.sourceKey = sourceKey;
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();

@@ -11,9 +11,11 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 - Related model/category/tag details where the source exposes them; browse related results and download any item
 - Direct Xfeed category/performer, JustPorn category/model and WatchPorn listing page URL input\n- Paginated crawling with site-specific URL handling
 - Individual video downloads
-- **Download All** batch controls: collect and process 10, 25, 50 or 100 results
+- **Download 3** quick batch action plus **Download All** controls for 10, 25, 50 or 100 results
 - Paginated result collection with duplicate removal within each batch
-- Sequential download → validation → Telegram upload → temporary-file cleanup
+- Up to 3 concurrent downloads with independent per-video progress messages
+- Up to 2 or 3 simultaneous FileNext uploads (configurable), with a separate Telegram upload queue
+- Concurrent batch processing with per-video download/upload status and temporary-file cleanup
 - yt-dlp primary downloader with the existing Xfeed direct/HLS fallback
 - WZGram MTProto uploader with video metadata and progress reporting
 - Saved default upload destination: each user chooses Telegram, FileNext or both once; individual downloads and batches use it automatically
@@ -29,7 +31,7 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 ## Batch collection
 
-Send `/start` to open the inline BEGG Control Center. Use **Search videos** to choose Xfeed, JustPorn or WatchPorn, or **Paste website URL** to inspect a supported page. After choosing a source, send a keyword or listing URL. You can also send a supported website URL or keyword directly without opening a command. Result cards include Previous/Next, Download, Download All and a Home button. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download All**, then select the batch size. BEGG scans result pages, deduplicates video IDs, and processes the selected results sequentially.
+Send `/start` to open the inline BEGG Control Center. Use **Search videos** to choose Xfeed, JustPorn or WatchPorn, or **Paste website URL** to inspect a supported page. After choosing a source, send a keyword or listing URL. You can also send a supported website URL or keyword directly without opening a command. Result cards include Previous/Next, Download, Download All and a Home button. You can also send a supported Xfeed, JustPorn or WatchPorn listing page URL directly. Send an individual `/video/` URL to inspect its metadata and browse related videos; choose Download on any result card to queue it. JustPorn category/model pages are supported; WatchPorn search and listing-page crawling use its own adapter. Open a result card and choose **Download 3** to queue up to three videos from the current search, or choose **Download All** and select 10, 25, 50 or 100 results. BEGG scans result pages, deduplicates video IDs, and processes up to three downloads concurrently. Each video has its own status message so progress updates do not overwrite one another.
 
 The collection engine is provider-agnostic. Each provider is selected from the submitted page URL and uses the same collection and WZGram delivery pipeline. WatchHentai remains intentionally excluded until its website is fixed.
 
@@ -74,7 +76,8 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `ALLOWED_USERS` | No | Optional additional Telegram user IDs; owner ID 7367490186 is always enabled |
 | `DEFAULT_UPLOAD_DESTINATION` | No | telegram, filenext or both (default: telegram) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
-| `DOWNLOAD_WORKERS` | No | Concurrent individual download jobs, default 2 (maximum 4) |
+| `DOWNLOAD_WORKERS` | No | Concurrent downloads, default 3 (maximum 3) |
+| `FILENEXT_UPLOAD_WORKERS` | No | Simultaneous FileNext uploads, choose 2 or 3 (default 2) |
 | `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
 | `SEARCH_RESULT_LIMIT` | No | Search cards retained, default 10 |
 | `YTDLP_CONCURRENT_FRAGMENTS` | No | yt-dlp fragment concurrency, default 8 |
@@ -103,4 +106,4 @@ npm start
 - Access changes persist across restarts when DATABASE_URL is configured.
 - Never commit `.env`, database credentials, Telegram sessions or downloaded media.
 - Downloads are temporary and are removed after a successful Telegram upload.
-- The current batch runner is sequential by design; worker tuning and automatic scheduled monitoring will be added as separate stages.
+- Batch downloads are capped at three active workers. FileNext uploads are independently capped by `FILENEXT_UPLOAD_WORKERS` (2 or 3); Telegram video uploads remain serialized to protect MTProto session stability.

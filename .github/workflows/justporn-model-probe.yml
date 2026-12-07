@@ -46,7 +46,7 @@ jobs:
           }
           JS
 
-      - name: Test BEGG's real model collector
+      - name: Test BEGG's real model collector after pagination fix
         run: |
           node --input-type=module <<'JS'
           import { justPorn } from "./src/providers/justporn.js";

@@ -42,8 +42,8 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
     let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastSpeed = 0;
     const consumeAriaProgress = chunk => {
       // aria2 writes its live console readout to either stream and often uses carriage returns.
-      progressBuffer = (progressBuffer + String(chunk).replace(/\\u001b\\[[0-9;]*[A-Za-z]/g, "")).slice(-12000);
-      const matches = [...progressBuffer.matchAll(/([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\\s*\\/\\s*([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\\s*\\(\\s*(\\d+)%\\s*\\).*?DL:\\s*([\\d.]+\\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?)(?:\\/s)?(?:.*?ETA:\\s*([^\\]\\s]+))?/ig)];
+      progressBuffer = (progressBuffer + String(chunk).replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")).slice(-12000);
+      const matches = [...progressBuffer.matchAll(/(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\s*\/\s*(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB))\s*\(\s*(\d+)%\s*\).*?DL:\s*([\d.]+\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?)(?:\/s)?(?:.*?ETA:\s*([^\s]+))?/ig)];
       const match = matches.at(-1);
       if (!match) return;
       const current = parseBytes(match[1]), total = parseBytes(match[2]), speed = parseBytes(match[4]);

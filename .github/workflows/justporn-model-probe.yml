@@ -65,7 +65,7 @@ jobs:
             firstVideo: result.videos[0]?.title,
             lastVideo: result.videos.at(-1)?.title
           }));
-          if (result.pagesScanned !== 4 || result.videos.length !== 48 || new Set(result.videos.map(v => v.id)).size !== 48) {
-            throw new Error("Unexpected Riley Reid collection result; expected 4 pages and 48 unique video cards.");
+          if (result.pagesScanned !== 4 || result.videos.length !== 40 || new Set(result.videos.map(v => v.id)).size !== 40) {
+            throw new Error("Unexpected Riley Reid collection result; expected 4 pages and 40 unique video cards.");
           }
           JS

@@ -13,17 +13,17 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
-      - name: Inspect and verify real download anchors
+      - name: Inspect the exact video page and test candidate media URLs
         shell: bash
         run: |
           python - <<'PY'
           import re, html, json, requests
           from html.parser import HTMLParser
-          from urllib.parse import urlsplit, urlunsplit
+          from urllib.parse import urlsplit, urljoin, urlunsplit
 
-          PAGE = "https://www.justporn.com/video/298052/elsa-jean-fucks-after-a-long-day/"
+          PAGE = "https://www.justporn.com/video/20452/asian-gamer-teen-thinks-her-girlfriend-is-eating-her-out/"
           headers = {
               "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
               "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -31,77 +31,111 @@ jobs:
           }
           s = requests.Session()
           r = s.get(PAGE, headers=headers, timeout=35)
-          print("PAGE_STATUS:", r.status_code, "HTML_BYTES:", len(r.content), "FINAL_HOST:", urlsplit(r.url).netloc)
-          print("SESSION_COOKIE_NAMES:", sorted(s.cookies.get_dict().keys()))
+          print("PAGE_STATUS:", r.status_code, "HTML_BYTES:", len(r.content), "FINAL_URL:", r.url)
+          print("COOKIE_NAMES:", sorted(s.cookies.get_dict().keys()))
           r.raise_for_status()
           source = html.unescape(r.text).replace("\\/", "/").replace("\\u0026", "&")
-          candidates = []
+          candidates, seen = [], set()
 
-          class DownloadLinks(HTMLParser):
-              def handle_starttag(self, tag, attrs):
-                  if tag.lower() != "a":
-                      return
-                  a = dict(attrs)
-                  if "download-link" in a.get("class", "").split() and a.get("href"):
-                      self.links.append(a["href"])
+          def add(kind, value):
+              value = html.unescape(str(value or "")).replace("\\/", "/").replace("\\u0026", "&").strip()
+              value = value.replace("&amp;", "&")
+              if not value or value.startswith(("javascript:", "#")):
+                  return
+              value = urljoin(PAGE, value)
+              if value not in seen and value.startswith(("http://", "https://")):
+                  seen.add(value)
+                  candidates.append((kind, value))
+
+          class Links(HTMLParser):
               def __init__(self):
                   super().__init__()
                   self.links = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "a":
+                      a = dict(attrs)
+                      self.links.append((a.get("class", ""), a.get("href", ""), a.get("title", "")))
 
-          parser = DownloadLinks()
+          parser = Links()
           parser.feed(source)
-          for href in parser.links:
-              candidates.append(("download-anchor", href.replace("&amp;", "&")))
-          print("DOWNLOAD_ANCHOR_COUNT:", len(parser.links))
+          for cls, href, title in parser.links:
+              if "download" in (cls + " " + title + " " + href).lower() or "get_file" in href.lower():
+                  print("DOWNLOAD_RELATED_ANCHOR:", cls[:100], title[:100], href.split("?")[0][:240])
+              if "download-link" in cls.split() or "get_file" in href.lower() or "download=true" in href.lower():
+                  add("anchor", href)
 
           for block in re.findall(r"""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", source, re.I | re.S):
               try:
                   data = json.loads(block)
-                  nodes = data if isinstance(data, list) else [data]
-                  for node in nodes:
+                  for node in (data if isinstance(data, list) else [data]):
                       if isinstance(node, dict) and node.get("@type") == "VideoObject":
-                          print("JSONLD_TITLE:", node.get("name"), "DURATION:", node.get("duration"))
-                          if node.get("contentUrl"):
-                              candidates.append(("jsonld-contentUrl", node["contentUrl"]))
+                          print("JSONLD:", {k: node.get(k) for k in ("name", "duration", "contentUrl")})
+                          add("jsonld-contentUrl", node.get("contentUrl"))
               except Exception:
                   pass
 
-          def safe_url(u):
-              p = urlsplit(u)
-              return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+          flash = re.search(r"var\s+flashvars\s*=\s*\{", source)
+          if flash:
+              start = flash.end() - 1
+              depth, quote, escaped, end = 0, None, False, start
+              for i in range(start, len(source)):
+                  ch = source[i]
+                  if quote:
+                      if escaped: escaped = False
+                      elif ch == "\\\\": escaped = True
+                      elif ch == quote: quote = None
+                      continue
+                  if ch in ("'", '"'): quote = ch
+                  elif ch == "{": depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          end = i + 1
+                          break
+              block = source[start:end]
+              for key in ("video_url", "video_alt_url", "video_alt_url2"):
+                  m = re.search(key + r"""\s*:\s*(['"])(.*?)\1""", block)
+                  if m:
+                      print("FLASHVAR:", key, m.group(2).split("?")[0][:240])
+                      add("flashvar-" + key, m.group(2))
 
+          # Also find signed endpoint strings embedded in page scripts/data.
+          for match in re.finditer(r"""https?:[^\s"'<>\\]+|(?:/|\\/)[^\s"'<>]+""", source):
+              value = match.group(0).replace("\\/", "/")
+              if re.search(r"get_file|download=true", value, re.I):
+                  add("embedded-download-endpoint", value)
+
+          print("CANDIDATE_COUNT:", len(candidates))
           verified = []
-          seen = set()
           for kind, url in candidates:
-              if url in seen:
-                  continue
-              seen.add(url)
-              print("CANDIDATE:", kind, safe_url(url))
+              parts = urlsplit(url)
+              safe = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+              print("CANDIDATE:", kind, safe)
               try:
                   h = dict(headers)
-                  h["Referer"] = PAGE
-                  h["Range"] = "bytes=0-0"
+                  h.update({"Referer": PAGE, "Range": "bytes=0-0", "Accept-Encoding": "identity"})
                   resp = s.get(url, headers=h, stream=True, allow_redirects=True, timeout=35)
                   ctype = resp.headers.get("Content-Type", "")
                   crange = resp.headers.get("Content-Range", "")
                   clen = resp.headers.get("Content-Length", "")
                   disp = resp.headers.get("Content-Disposition", "")
-                  final = urlsplit(resp.url)
-                  match = re.search(r"/(\d+)$", crange)
-                  total = int(match.group(1)) if match else int(clen) if clen.isdigit() else 0
+                  m = re.search(r"/(\d+)$", crange)
+                  total = int(m.group(1)) if m else (int(clen) if clen.isdigit() else 0)
                   first = next(resp.iter_content(1), b"")
-                  print("VERIFY:", kind, "STATUS:", resp.status_code, "FINAL_HOST:", final.netloc,
-                        "TYPE:", ctype, "RANGE:", crange, "TOTAL_BYTES:", total,
-                        "DISPOSITION:", disp[:160], "FIRST_BYTE:", len(first))
-                  if resp.status_code in (200, 206) and first and total > 10_000_000:
-                      print("VERIFIED_FULL_VIDEO:", kind, "TOTAL_BYTES:", total)
-                      verified.append((kind, total, safe_url(url)))
+                  print("RESULT:", kind, "STATUS:", resp.status_code, "HOST:", urlsplit(resp.url).netloc,
+                        "TYPE:", ctype, "RANGE:", crange, "TOTAL:", total,
+                        "DISPOSITION:", disp[:130], "FIRST_BYTE:", len(first))
+                  if resp.status_code in (200, 206) and first and total > 10_000_000 and ("video" in ctype.lower() or "octet-stream" in ctype.lower() or disp):
+                      verified.append((kind, total, safe))
                   resp.close()
               except Exception as e:
-                  print("VERIFY_ERROR:", kind, type(e).__name__, str(e)[:220])
+                  print("PROBE_ERROR:", kind, type(e).__name__, str(e)[:180])
 
-          if not verified:
+          if verified:
+              print("VERIFIED_FULL_VIDEO_CANDIDATES:", len(verified))
+              for item in verified:
+                  print("VERIFIED:", item[0], item[1], item[2])
+          else:
               print("NO_FULL_VIDEO_LINK_VERIFIED")
               raise SystemExit(3)
-          print("VERIFIED_LINK_COUNT:", len(verified))
           PY

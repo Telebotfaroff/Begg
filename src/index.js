@@ -554,17 +554,26 @@ async function startDownload(ctx, index, destination = null) {
           destination, chatId, file, details, channels,
           onStatus: async (target, current, total) => {
             const now = Date.now();
-            if (typeof current === "number" && now - lastUpdate < 4000 && current < total) return;
-            const speed = typeof current === "number" ? Math.max(0, current - lastUploadBytes) / Math.max(0.25, (now - lastUploadAt) / 1000) : 0;
+            const progressState = uploadProgressByTarget.get(target) || { lastUpdate: 0, lastBytes: 0, lastAt: uploadStarted };
+            if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
+            const speed = typeof current === "number"
+              ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
             const message = typeof current === "number" ? progressMessage({
               phase: "upload", filename: file.filename, current, total,
-              speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null, elapsed: (now - uploadStarted) / 1000,
+              speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null,
+              elapsed: (now - uploadStarted) / 1000,
               status: "Uploading to " + target,
-              detail: "Destination: " + target
-            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n📄 " + escapeHtml(file.filename);
-            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(() => {});
-            if (typeof current === "number") { lastUploadBytes = current; lastUploadAt = now; }
-            lastUpdate = now;
+              detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
+            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\\n\\n📄 " + escapeHtml(file.filename) + "\\n\\n⏳ Preparing upload…";
+            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
+              console.warn("[BEGG] Upload notification update failed:", error.message);
+            });
+            if (typeof current === "number") {
+              progressState.lastBytes = current;
+              progressState.lastAt = now;
+            }
+            progressState.lastUpdate = now;
+            uploadProgressByTarget.set(target, progressState);
           }
         });
 

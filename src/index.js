@@ -112,39 +112,53 @@ const allowedUsers = new Set([OWNER_ID, ...(process.env.ALLOWED_USERS || "").spl
 const isOwner = ctx => String(ctx.from?.id || "") === OWNER_ID;
 const isAllowed = ctx => allowedUsers.has(String(ctx.from?.id || ""));
 mkdirSync(storage, { recursive: true });
-async function getChannelConfig(userId) {
-  const key = String(userId);
-  if (channelConfigs.has(key)) return channelConfigs.get(key);
-  const config = {
-    telegram: process.env.TELEGRAM_UPLOAD_CHANNEL_ID || "",
-    filenext: process.env.FILENEXT_LINK_CHANNEL_ID || ""
-  };
+const sourceKeys = ["watchporn", "justporn", "xfeed"];
+const sourceTitle = key => key === "watchporn" ? "WatchPorn" : key === "justporn" ? "JustPorn" : "Xfeed";
+async function getChannelConfig(userId, sourceKey = "xfeed") {
+  if (!sourceKeys.includes(sourceKey)) sourceKey = "xfeed";
+  const cacheKey = String(userId) + ":" + sourceKey;
+  if (channelConfigs.has(cacheKey)) return channelConfigs.get(cacheKey);
+  const config = { telegram: process.env.TELEGRAM_UPLOAD_CHANNEL_ID || "", filenext: process.env.FILENEXT_LINK_CHANNEL_ID || "" };
   if (databaseReady) {
-    const saved = await store.getUserSettings(key);
-    if (Object.hasOwn(saved, "telegram_upload_channel")) config.telegram = saved.telegram_upload_channel;
-    if (Object.hasOwn(saved, "filenext_link_channel")) config.filenext = saved.filenext_link_channel;
+    const saved = await store.getUserSettings(String(userId));
+    const tk = "telegram_upload_channel_" + sourceKey, fk = "filenext_link_channel_" + sourceKey;
+    if (Object.hasOwn(saved, tk)) config.telegram = saved[tk];
+    else if (Object.hasOwn(saved, "telegram_upload_channel")) config.telegram = saved.telegram_upload_channel;
+    if (Object.hasOwn(saved, fk)) config.filenext = saved[fk];
+    else if (Object.hasOwn(saved, "filenext_link_channel")) config.filenext = saved.filenext_link_channel;
   }
-  channelConfigs.set(key, config);
+  channelConfigs.set(cacheKey, config);
   return config;
 }
-async function saveChannelConfig(userId, kind, value) {
-  const config = await getChannelConfig(userId);
+async function saveChannelConfig(userId, sourceKey, kind, value) {
+  if (!sourceKeys.includes(sourceKey)) throw new Error("Unknown website.");
+  const config = await getChannelConfig(userId, sourceKey);
   config[kind] = String(value || "");
-  channelConfigs.set(String(userId), config);
-  if (databaseReady) {
-    const key = kind === "telegram" ? "telegram_upload_channel" : "filenext_link_channel";
-    await store.setUserSetting(userId, key, config[kind]);
-  }
+  channelConfigs.set(String(userId) + ":" + sourceKey, config);
+  if (databaseReady) await store.setUserSetting(userId, (kind === "telegram" ? "telegram_upload_channel_" : "filenext_link_channel_") + sourceKey, config[kind]);
   return config;
 }
-function channelLabel(value) { return value ? escapeHtml(String(value)) : "Not configured (sends to your private chat)"; }
+function channelLabel(value) { return value ? escapeHtml(String(value)) : "Not configured (falls back to private chat)"; }
 function channelsKeyboard() {
-  return new InlineKeyboard()
-    .text("🎬 Set Telegram video channel", "channel:set:telegram").row()
-    .text("🔗 Set FileNext link channel", "channel:set:filenext").row()
-    .text("♻️ Clear Telegram channel", "channel:clear:telegram").row()
-    .text("♻️ Clear FileNext channel", "channel:clear:filenext").row()
-    .text("⬅️ Main menu", "menu:home");
+  const keyboard = new InlineKeyboard();
+  for (const source of sourceKeys) {
+    keyboard.text("⚙️ " + sourceTitle(source), "channel:noop").row()
+      .text("🎬 Set video", "channel:set:" + source + ":telegram").text("🔗 Set FileNext", "channel:set:" + source + ":filenext").row()
+      .text("♻️ Clear video", "channel:clear:" + source + ":telegram").text("♻️ Clear FileNext", "channel:clear:" + source + ":filenext").row();
+  }
+  return keyboard.text("⬅️ Main menu", "menu:home");
+}
+async function channelPanel(userId) {
+  const configs = {};
+  for (const source of sourceKeys) configs[source] = await getChannelConfig(userId, source);
+  return {
+    text: "🗂 <b>BEGG · WEBSITE UPLOAD CHANNELS</b>\n\n" + sourceKeys.map(source =>
+      "🌐 <b>" + sourceTitle(source) + "</b>\n🎬 Video: " + channelLabel(configs[source].telegram) +
+      "\n🔗 FileNext: " + channelLabel(configs[source].filenext)).join("\n\n") +
+      "\n\n" + (databaseReady ? "💾 Settings persist in PostgreSQL." : "⚠️ Settings last for this runtime only without PostgreSQL.") +
+      "\n\nAdd BEGG as administrator in each configured channel.",
+    keyboard: channelsKeyboard()
+  };
 }
 const makeBar = (index, count, mode) => {
   const keyboard = new InlineKeyboard();
@@ -413,7 +427,8 @@ async function startDownload(ctx, index, destination = null) {
   if (!video) return ctx.answerCallbackQuery({ text: "This result expired. Search again.", show_alert: true });
   await ctx.answerCallbackQuery({ text: "Download queued" });
   const title = escapeHtml(String(video.title).slice(0, 180));
-  const channels = await getChannelConfig(ctx.from.id);
+  const sourceKey = sessions.get(chatId)?.sourceKey || "xfeed";
+  const channels = await getChannelConfig(ctx.from.id, sourceKey);
   const status = await ctx.reply(
     "🟡 <b>BEGG · TASK QUEUED</b>\n\n📄 <b>" + title + "</b>\n\n⏳ Waiting for the download worker…",
     { parse_mode: "HTML" }
@@ -519,7 +534,7 @@ async function runBatch(ctx, maxItems, destination = null) {
   destination = destination || await destinationFor(ctx.from.id);
   const state = sessions.get(chatId);
   if (!state?.query) return ctx.reply("Search again before starting a batch.");
-  const channels = await getChannelConfig(ctx.from.id);
+  const channels = await getChannelConfig(ctx.from.id, state.sourceKey);
   const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\n\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
   let batchId = null;
   try {
@@ -688,15 +703,8 @@ async function verifyWritableChannel(input) {
 }
 bot.command("channels", async ctx => {
   if (!isAllowed(ctx)) return;
-  const config = await getChannelConfig(ctx.from.id);
-  const persistence = databaseReady ? "Saved settings persist in PostgreSQL." : "No PostgreSQL: changes last only until this runtime stops. Set the channel IDs in Colab Secrets to keep them across restarts.";
-  await ctx.reply(
-    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
-    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext) +
-    "\n\n" + persistence +
-    "\n\nAdd BEGG as an administrator in both channels before configuring them.",
-    { parse_mode: "HTML", reply_markup: channelsKeyboard() }
-  );
+  const panel = await channelPanel(ctx.from.id);
+  await ctx.reply(panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
 bot.command("settings", async ctx => {
   if (!isAllowed(ctx)) return;
@@ -710,26 +718,24 @@ bot.command("source", async ctx => {
     parse_mode: "HTML", reply_markup: sourceKeyboard()
   });
 });
-bot.callbackQuery(/^channel:set:(telegram|filenext)$/, async ctx => {
+bot.callbackQuery(/^channel:set:(watchporn|justporn|xfeed):(telegram|filenext)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  const kind = ctx.callbackQuery.data.split(":")[2];
-  pendingChannelSetup.set(String(ctx.from.id), kind);
+  const [, , sourceKey, kind] = ctx.callbackQuery.data.split(":");
+  pendingChannelSetup.set(String(ctx.from.id), { sourceKey, kind });
   await ctx.answerCallbackQuery();
   await ctx.reply(kind === "telegram"
-    ? "🎬 Send the Telegram channel ID or @username where BEGG should upload the actual video files. Make BEGG an administrator first. Send /cancel to stop."
-    : "🔗 Send the Telegram channel ID or @username where BEGG should post FileNext share links. Make BEGG an administrator first. Send /cancel to stop.");
+    ? "🎬 Send the channel ID or @username for " + sourceTitle(sourceKey) + " video uploads. Add BEGG as administrator first. Send /cancel to stop."
+    : "🔗 Send the channel ID or @username for " + sourceTitle(sourceKey) + " FileNext thumbnail/title/link posts. Add BEGG as administrator first. Send /cancel to stop.");
 });
-bot.callbackQuery(/^channel:clear:(telegram|filenext)$/, async ctx => {
+bot.callbackQuery(/^channel:clear:(watchporn|justporn|xfeed):(telegram|filenext)$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
-  const kind = ctx.callbackQuery.data.split(":")[2];
-  await saveChannelConfig(ctx.from.id, kind, "");
-  await ctx.answerCallbackQuery({ text: "Channel cleared." });
-  const config = await getChannelConfig(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
-    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
-    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext),
-    { parse_mode: "HTML", reply_markup: channelsKeyboard() });
+  const [, , sourceKey, kind] = ctx.callbackQuery.data.split(":");
+  await saveChannelConfig(ctx.from.id, sourceKey, kind, "");
+  await ctx.answerCallbackQuery({ text: sourceTitle(sourceKey) + " channel cleared." });
+  const panel = await channelPanel(ctx.from.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
+bot.callbackQuery(/^channel:noop$/, ctx => ctx.answerCallbackQuery());
 bot.callbackQuery(/^settings:destination$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
@@ -776,12 +782,8 @@ bot.callbackQuery(/^menu:settings$/, async ctx => {
 bot.callbackQuery(/^menu:channels$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
-  const config = await getChannelConfig(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id,
-    "🗂 <b>BEGG · UPLOAD CHANNELS</b>\n\n🎬 <b>Telegram video channel</b>\n" + channelLabel(config.telegram) +
-    "\n\n🔗 <b>FileNext link channel</b>\n" + channelLabel(config.filenext) +
-    "\n\n" + (databaseReady ? "Settings persist in PostgreSQL." : "Settings last for this runtime unless set in environment variables."),
-    { parse_mode: "HTML", reply_markup: channelsKeyboard() });
+  const panel = await channelPanel(ctx.from.id);
+  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
 bot.callbackQuery(/^menu:access$/, async ctx => {
   if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
@@ -863,11 +865,12 @@ bot.on("message:text", async ctx => {
     pendingChannelSetup.delete(String(ctx.from.id));
     try {
       const channelId = await verifyWritableChannel(ctx.message.text.trim());
-      await saveChannelConfig(ctx.from.id, pendingChannel, channelId);
-      const label = pendingChannel === "telegram" ? "Telegram video channel" : "FileNext link channel";
-      await ctx.reply("✅ <b>" + label + " configured</b>\n\nChannel: <code>" + escapeHtml(channelId) + "</code>\n\nBEGG verified that it is an administrator and can post there." +
-        (databaseReady ? "\n💾 Saved in PostgreSQL." : "\n⚠️ This setting is in memory only. Add the matching channel ID to Colab Secrets to preserve it across runtime restarts."),
-        { parse_mode: "HTML", reply_markup: channelsKeyboard() });
+      await saveChannelConfig(ctx.from.id, pendingChannel.sourceKey, pendingChannel.kind, channelId);
+      const panel = await channelPanel(ctx.from.id);
+      const kindLabel = pendingChannel.kind === "telegram" ? "video upload" : "FileNext link";
+      await ctx.reply("✅ <b>" + sourceTitle(pendingChannel.sourceKey) + " " + kindLabel + " channel configured</b>\n\nChannel: <code>" + escapeHtml(channelId) + "</code>\n\nBEGG verified administrator and posting permissions." +
+        (databaseReady ? "\n💾 Saved in PostgreSQL." : "\n⚠️ This setting lasts only for this runtime without PostgreSQL."),
+        { parse_mode: "HTML", reply_markup: panel.keyboard });
     } catch (error) {
       await ctx.reply("❌ Could not configure that channel: " + escapeHtml(error.message) + "\n\nTry again with a channel ID or @username, or send /cancel.");
       pendingChannelSetup.set(String(ctx.from.id), pendingChannel);

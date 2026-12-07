@@ -314,7 +314,9 @@ async function showResult(chatId, messageId, index) {
 
 function formatDeliverySuccess(item) {
   const destination = escapeHtml(item.destination);
-  const target = item.target ? " → <code>" + escapeHtml(String(item.target)) + "</code>" : "";
+  const target = item.chatFallback
+    ? " → <b>private chat fallback</b>"
+    : item.target ? " → <code>" + escapeHtml(String(item.target)) + "</code>" : "";
   const result = item.url ? '<a href="' + escapeHtml(item.url) + '">Open FileNext link</a>' : "video uploaded";
   const warning = item.postError ? " · link-channel post failed: " + escapeHtml(String(item.postError.message).slice(0, 160)) : "";
   return destination + target + ": " + result + warning;
@@ -325,7 +327,10 @@ async function deliverFile({ destination, chatId, file, details, channels, onSta
   if (destination === "telegram" || destination === "both") {
     jobs.push((async () => {
       await onStatus?.("Starting Telegram upload");
-      const target = channels?.telegram || chatId;
+      const configuredTarget = String(channels?.telegram || "").trim();
+      const chatFallback = !configuredTarget;
+      const target = configuredTarget || chatId;
+      if (chatFallback) console.info("[BEGG] No " + (details.sourceKey || "website") + " video channel configured; uploading to requesting chat.");
       await uploader.upload({
         chatId: target, path: file.path, caption: details.title,
         duration: details.durationSeconds || Math.round(file.metadata?.duration || 0),
@@ -334,7 +339,7 @@ async function deliverFile({ destination, chatId, file, details, channels, onSta
         thumbnail: details.thumbnail,
         onProgress: (current, total) => onStatus?.("Telegram channel", current, total || file.size)
       });
-      return { destination: "Telegram", target, url: null };
+      return { destination: "Telegram", target, chatFallback, url: null };
     })());
   }
   if (destination === "filenext" || destination === "both") {
@@ -344,7 +349,10 @@ async function deliverFile({ destination, chatId, file, details, channels, onSta
         name: file.filename,
         onProgress: (current, total) => onStatus?.("FileNext", current, total || file.size)
       });
-      const target = channels?.filenext || chatId;
+      const configuredTarget = String(channels?.filenext || "").trim();
+      const chatFallback = !configuredTarget;
+      const target = configuredTarget || chatId;
+      if (chatFallback) console.info("[BEGG] No " + (details.sourceKey || "website") + " FileNext channel configured; posting share card to requesting chat.");
       let postError = null;
       try {
         await postFileNextLink(target, details, result);
@@ -352,7 +360,7 @@ async function deliverFile({ destination, chatId, file, details, channels, onSta
         postError = error;
         console.warn("[BEGG] FileNext uploaded but link-channel posting failed:", error.message);
       }
-      return { destination: "FileNext", url: result.share_url, fileId: result.file_id, target, postError };
+      return { destination: "FileNext", url: result.share_url, fileId: result.file_id, target, chatFallback, postError };
     })());
   }
   const settled = await Promise.allSettled(jobs);

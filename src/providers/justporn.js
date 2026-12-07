@@ -51,8 +51,8 @@ function extractObjectAfter(html, marker) {
 
 function jsString(objectText, key) {
   if (!objectText) return "";
-  const single = objectText.match(new RegExp(key + "\\s*:\\s*'([^']*)'"));
-  const double = objectText.match(new RegExp(key + '\\s*:\\s*"([^"]*)"'));
+  const single = objectText.match(new RegExp(key + "\s*:\s*'([^']*)'"));
+  const double = objectText.match(new RegExp(key + '\s*:\s*"([^"]*)"'));
   return single?.[1] || double?.[1] || "";
 }
 
@@ -192,12 +192,12 @@ export class JustPornProvider {
     // the explicit download anchors and retain their signed query string.
     const downloadQualities = $("a.download-link[href]").toArray().map(anchor => {
       const link = $(anchor);
-      const label = link.text().match(/\\b\\d{3,4}p\\b/i)?.[0] || "MP4";
-      const size = link.text().match(/[\\d,.]+\\s*(?:GB|GiB|MB|MiB)/i)?.[0] || "";
+      const label = link.text().match(/\b\d{3,4}p\b/i)?.[0] || "MP4";
+      const size = link.text().match(/[\d,.]+\s*(?:GB|GiB|MB|MiB)/i)?.[0] || "";
       const url = absolute(link.attr("href"));
       return { label, url, size, source: "download" };
     }).filter(item => item.url && /[?&]download=true(?:&|$)/i.test(item.url));
-    downloadQualities.sort((a, b) => (Number(b.label.match(/\\d+/)?.[0]) || 0) - (Number(a.label.match(/\\d+/)?.[0]) || 0));
+    downloadQualities.sort((a, b) => (Number(b.label.match(/\d+/)?.[0]) || 0) - (Number(a.label.match(/\d+/)?.[0]) || 0));
 
     const playerQualities = [
       { label: flash.video_alt_url2_text || "1080p", url: flash.video_alt_url2, size: flash.video_alt_url2_size },

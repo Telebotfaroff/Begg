@@ -21,6 +21,12 @@ const bot = new Bot(process.env.BOT_TOKEN);
 const uploader = new WzgramUploader();
 const store = new PostgresStore();
 let databaseReady = false;
+bot.use(async (ctx, next) => {
+  if (databaseReady && ctx.from) {
+    await store.upsertUser(ctx.from).catch(error => console.warn("[BEGG] User profile persistence failed:", error.message));
+  }
+  await next();
+});
 const downloadConcurrency = Math.max(1, Math.min(4, Number(process.env.DOWNLOAD_WORKERS || 2)));
 const downloadQueue = new PQueue({ concurrency: downloadConcurrency });
 const uploadQueue = new PQueue({ concurrency: 1 });
@@ -978,12 +984,6 @@ bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const index = Number(ctx.callbackQuery.data.split(":")[1]);
   await startDownload(ctx, index);
-});
-bot.use(async (ctx, next) => {
-  if (databaseReady && ctx.from) {
-    await store.upsertUser(ctx.from).catch(error => console.warn("[BEGG] User profile persistence failed:", error.message));
-  }
-  await next();
 });
 bot.catch(error => console.error("Telegram update error:", error));
 process.once("SIGINT", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });

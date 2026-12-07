@@ -1,0 +1,47 @@
+name: JustPorn model pagination probe
+
+on:
+  push:
+    branches: [telegram]
+    paths:
+      - ".github/workflows/justporn-model-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Inspect model listing pagination and cards
+        run: |
+          node --input-type=module <<'JS'
+          import axios from "axios";
+          import * as cheerio from "cheerio";
+          const http = axios.create({headers:{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"}});
+          for (const url of ["https://www.justporn.com/models/","https://www.justporn.com/models/riley-reid/"]) {
+            const r = await http.get(url, {timeout:30000});
+            const $ = cheerio.load(r.data);
+            const cards = new Set();
+            $("a[href*='/video/']").each((_,a)=>{const id=(($(a).attr("href")||"").match(/\/video\/(\d+)/)||[])[1];if(id)cards.add(id);});
+            const pag = $(".pagination a[href]").toArray().map(a=>({href:$(a).attr("href"),text:$(a).text().trim(),cls:$(a).attr("class")||""}));
+            const title = $("h1").first().text().trim() || $("title").first().text().trim();
+            const text = $("body").text();
+            const totals = [...text.matchAll(/([\d,]+)\s+videos?/ig)].slice(0,8).map(x=>x[0]);
+            console.log(JSON.stringify({url,status:r.status,bytes:r.data.length,title,uniqueVideoCards:cards.size,firstVideoIds:[...cards].slice(0,5),pagination:pag.slice(0,20),totalText:totals},null,2));
+            const next = pag.find(x=>/next/i.test(x.cls)) || pag.find(x=>/^2$/.test(x.text));
+            if(url.includes("riley-reid") && next?.href) {
+              const p = new URL(next.href,url).toString();
+              const rr=await http.get(p,{timeout:30000}); const $$=cheerio.load(rr.data); const ids=new Set();
+              $$("a[href*='/video/']").each((_,a)=>{const id=(( $$(a).attr("href")||"").match(/\/video\/(\d+)/)||[])[1];if(id)ids.add(id);});
+              console.log("SECOND_PAGE",JSON.stringify({url:p,status:rr.status,bytes:rr.data.length,uniqueVideoCards:ids.size,firstVideoIds:[...ids].slice(0,5),pagination:$$(".pagination a[href]").toArray().slice(0,10).map(a=>({href:$$(a).attr("href"),text:$$(a).text().trim(),cls:$$(a).attr("class")||""}))},null,2));
+            }
+          }
+          JS

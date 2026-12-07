@@ -55,7 +55,14 @@ export async function collectPageResults(provider, pageUrl, {
   let pagesScanned = 0;
 
   for (let page = 1; page <= pageLimit && videos.length < wanted; page++) {
-    const result = await provider.collectPage(pageUrl, page, size);
+    let result;
+    try {
+      result = await provider.collectPage(pageUrl, page, size);
+    } catch (error) {
+      const status = Number(error?.response?.status || error?.status || 0);
+      if (page > 1 && (status === 404 || status === 410)) break;
+      throw error;
+    }
     pagesScanned = page;
     if (result.total !== null && result.total !== undefined && result.total !== "" && Number.isFinite(Number(result.total)) && Number(result.total) >= 0) reportedTotal = Number(result.total);
     let added = 0;

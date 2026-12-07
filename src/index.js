@@ -418,7 +418,7 @@ async function runSearch(ctx, query) {
       }
       details.relatedCount = relatedVideos.length;
       result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
-    } else if (isPageUrl && selected.key === "justporn" && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) {
+    } else if (isPageUrl && ["justporn", "watchporn"].includes(selected.key) && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) {
       result = await collectPageResults(selected.provider, query, {
         maxItems: 1000,
         pageSize: 50,
@@ -443,7 +443,7 @@ async function runSearch(ctx, query) {
     }
     sessions.set(ctx.chat.id, {
       query: result.query || searchQuery,
-      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
+      mode: videoPageUrl ? "video" : (isPageUrl && ["justporn", "watchporn"].includes(selected.key) && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       pagesScanned: result.pagesScanned || 1,
       total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,

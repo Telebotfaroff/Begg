@@ -497,6 +497,7 @@ async function startDownload(ctx, index, destination = null) {
       });
     }, controller.signal);
 
+    await ctx.api.editMessageReplyMarkup(chatId, status.message_id, { reply_markup: undefined }).catch(() => {});
     const downloadFinishedAt = Date.now();
     if (persistentJobId) await store.updateJobRecord(persistentJobId, {
       status: "downloaded", file, downloadFinishedAt,

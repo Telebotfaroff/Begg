@@ -114,7 +114,7 @@ async function showAccessPanel(ctx, edit = false) {
   const users = [...allowedUsers].sort();
   const text = "🛡 <b>USER ACCESS CONTROL</b>\n\n👑 Owner: <code>" + OWNER_ID + "</code>\n👥 Allowed users: <b>" + users.length + "</b>\n\n" + users.map(id => "• <code>" + id + "</code>" + (id === OWNER_ID ? " — owner" : "")).join("\n") + "\n\nTap a user below to revoke access, or add a user.";
   const options = { parse_mode: "HTML", reply_markup: accessKeyboard(users) };
-  if (edit && ctx.callbackQuery?.message) return ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, text, options);
+  if (edit && ctx.callbackQuery?.message) return editOrReplyText(ctx, text, options);
   return ctx.reply(text, options);
 }
 const pendingSearch = new Set();
@@ -910,7 +910,7 @@ bot.callbackQuery(/^menu:channels$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
   const panel = await channelPanel(ctx.from.id);
-  await ctx.api.editMessageText(ctx.chat.id, ctx.callbackQuery.message.message_id, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
+  await editOrReplyText(ctx, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
 bot.callbackQuery(/^menu:access$/, async ctx => {
   if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });

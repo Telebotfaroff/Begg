@@ -2,7 +2,8 @@ import { open, stat, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
 const API = "https://openfile.one/api/v1";
-const SIMPLE_LIMIT = 90 * 1024 * 1024;
+const SIMPLE_LIMIT = 25 * 1024 * 1024;
+const SIMPLE_RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504, 524]);
 const MAX_RETRIES = 5;
 
 function authHeaders() {
@@ -64,9 +65,16 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
     const text = await response.text();
     let data;
     try { data = JSON.parse(text); } catch { data = { error: text.slice(0, 500) }; }
-    if (!response.ok) throw new Error("FileNext upload failed (" + response.status + "): " + (data.error || text).toString().slice(0, 500));
-    onProgress(fileInfo.size, fileInfo.size);
-    return data;
+    if (response.ok) {
+      onProgress(fileInfo.size, fileInfo.size);
+      return data;
+    }
+    if (!SIMPLE_RETRYABLE_STATUSES.has(response.status)) {
+      throw new Error("FileNext upload failed (" + response.status + "): " + (data.error || text).toString().slice(0, 500));
+    }
+    // Cloudflare 524 and transient gateway errors can happen on the single-request
+    // endpoint even for modest files. Fall through to resumable multipart upload.
+    console.warn("[FileNext] Simple upload returned HTTP " + response.status + "; retrying with chunked upload.");
   }
 
   const upload = uploadId

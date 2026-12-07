@@ -564,7 +564,7 @@ async function startDownload(ctx, index, destination = null) {
               elapsed: (now - uploadStarted) / 1000,
               status: "Uploading to " + target,
               detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
-            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\\n\\n📄 " + escapeHtml(file.filename) + "\\n\\n⏳ Preparing upload…";
+            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n📄 " + escapeHtml(file.filename) + "\n\n⏳ Preparing upload…";
             await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
               console.warn("[BEGG] Upload notification update failed:", error.message);
             });
@@ -723,8 +723,8 @@ async function runBatch(ctx, maxItems, destination = null) {
           const uploadStarted = Date.now();
           const uploadProgressByTarget = new Map();
           await ctx.api.editMessageText(chatId, itemStatus.message_id,
-            "✅ <b>DOWNLOAD COMPLETE</b>\\n\\n📄 <b>" + escapeHtml(file.filename) +
-            "</b>\\n📦 " + formatBytes(file.size) + "\\n\\n⏳ Waiting for an upload slot…",
+            "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
+            "</b>\n📦 " + formatBytes(file.size) + "\n\n⏳ Waiting for an upload slot…",
             { parse_mode: "HTML" }).catch(() => {});
           const delivery = await uploadQueue.add(() => deliverFile({
             destination, chatId, file, details, channels,
@@ -740,7 +740,7 @@ async function runBatch(ctx, maxItems, destination = null) {
                 elapsed: (now - uploadStarted) / 1000,
                 status: "Video " + (index + 1) + "/" + selectedVideos.length + " · " + target,
                 detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
-              }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\\n\\n" + escapeHtml(file.filename) + "\\n\\n⏳ Preparing upload…";
+              }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n" + escapeHtml(file.filename) + "\n\n⏳ Preparing upload…";
               await ctx.api.editMessageText(chatId, itemStatus.message_id, message, { parse_mode: "HTML" }).catch(error => {
                 console.warn("[BEGG] Batch upload notification update failed:", error.message);
               });

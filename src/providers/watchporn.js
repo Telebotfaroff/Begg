@@ -106,6 +106,7 @@ export class WatchPornProvider {
       // Use the same direct MP4 + range-aware aria2 path as the known-good source branches.
       // Keep Referer separate; the downloader adds it exactly once for each HTTP client.
       httpHeaders: { "User-Agent": headers["user-agent"], "Accept": headers.accept },
+      downloadConnections: Math.max(1, Math.min(16, Number(process.env.WATCHPORN_DOWNLOAD_CONNECTIONS || 12))),
       downloadStrategy: "aria2" };
   }
 }

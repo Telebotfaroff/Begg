@@ -401,7 +401,7 @@ async function runSearch(ctx, query) {
     let result;
     if (videoPageUrl) {
       const parsedUrl = new URL(query);
-      const id = parsedUrl.pathname.match(/\/video\/([^/]+)/i)?.[1] || query;
+      const id = parsedUrl.pathname.match(/\/video\/([^\/]+)/i)?.[1] || query;
       const details = await selected.provider.getVideo({ id, url: query, title: "Video" });
       const relatedTerm = [
         ...(details.models || []), ...(details.categories || []), ...(details.tags || []),
@@ -418,15 +418,15 @@ async function runSearch(ctx, query) {
       }
       details.relatedCount = relatedVideos.length;
       result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
-    } else if (isPageUrl && selected.key === "justporn" && /^\/models\/[^/]+\/?$/i.test(new URL(query).pathname)) {
+    } else if (isPageUrl && selected.key === "justporn" && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) {
       result = await collectPageResults(selected.provider, query, {
         maxItems: 1000,
         pageSize: 50,
         maxPages: 100,
         onPage: async info => {
           await ctx.api.editMessageText(ctx.chat.id, status.message_id,
-            "🔎 <b>BEGG · MODEL COLLECTION</b>\\n\\n👤 <b>" + escapeHtml(new URL(query).pathname.split("/").filter(Boolean).at(-1).replace(/-/g, " ")) +
-            "</b>\\n📄 Pages scanned: <b>" + info.page + "</b>\\n🎞 Videos collected: <b>" + info.collected + "</b>",
+            "🔎 <b>BEGG · MODEL COLLECTION</b>\n\n👤 <b>" + escapeHtml(new URL(query).pathname.split("/").filter(Boolean).at(-1).replace(/-/g, " ")) +
+            "</b>\n📄 Pages scanned: <b>" + info.page + "</b>\n🎞 Videos collected: <b>" + info.collected + "</b>",
             { parse_mode: "HTML" }).catch(() => {});
         }
       });
@@ -443,7 +443,7 @@ async function runSearch(ctx, query) {
     }
     sessions.set(ctx.chat.id, {
       query: result.query || searchQuery,
-      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\/models\/[^/]+\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
+      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       pagesScanned: result.pagesScanned || 1,
       total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,

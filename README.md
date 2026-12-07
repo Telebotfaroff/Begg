@@ -77,6 +77,7 @@ If `DATABASE_URL` is absent, the current bot can still run, but batch history wi
 | `DEFAULT_UPLOAD_DESTINATION` | No | telegram, filenext or both (default: telegram) |
 | `DOWNLOAD_DIR` | No | Temporary media directory |
 | `DOWNLOAD_WORKERS` | No | Concurrent downloads, default 3 (maximum 3) |
+| `WATCHPORN_DOWNLOAD_CONNECTIONS` | No | Parallel HTTP range connections per WatchPorn download, default 12 (maximum 16); CDN must support byte ranges |
 | `FILENEXT_UPLOAD_WORKERS` | No | Simultaneous FileNext uploads, choose 2 or 3 (default 2) |
 | `MAX_DOWNLOAD_MB` | No | Maximum download size, default 1800 |
 | `SEARCH_RESULT_LIMIT` | No | Search cards retained, default 10 |

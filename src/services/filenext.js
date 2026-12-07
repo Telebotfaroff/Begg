@@ -89,12 +89,13 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
     const urls = new Map((upload.parts || []).map(part => [Number(part.part_number), part.url]));
     const pending = [];
     for (let number = 1; number <= partCount; number++) {
-      if (!completedParts.has(number) && !urls.has(number)) pending.push(number);
+      if (!completedParts.has(number)) pending.push(number);
     }
+    const missingUrls = pending.filter(number => !urls.has(number));
     // Fetch signed URLs in API-sized batches before starting parallel workers.
-    for (let i = 0; i < pending.length; i += 20) {
+    for (let i = 0; i < missingUrls.length; i += 20) {
       const refreshed = await requestJson("/uploads/" + encodeURIComponent(uploadId) + "/parts", {
-        method: "POST", body: { part_numbers: pending.slice(i, i + 20) }
+        method: "POST", body: { part_numbers: missingUrls.slice(i, i + 20) }
       });
       for (const part of refreshed.parts || []) urls.set(Number(part.part_number), part.url);
     }

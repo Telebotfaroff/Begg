@@ -42,6 +42,41 @@ CREATE TABLE IF NOT EXISTS begg_jobs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (batch_id, video_id)
 );
+ALTER TABLE begg_jobs ALTER COLUMN batch_id DROP NOT NULL;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS owner_telegram_id BIGINT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS chat_id BIGINT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS source_key TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS source_video_id TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS job_type TEXT NOT NULL DEFAULT 'batch';
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS destination TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS status_message_id BIGINT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS download_engine TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_name TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_path TEXT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_size BIGINT;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_duration_seconds DOUBLE PRECISION;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_width INTEGER;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS file_height INTEGER;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS download_started_at TIMESTAMPTZ;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS download_finished_at TIMESTAMPTZ;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS upload_started_at TIMESTAMPTZ;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS upload_finished_at TIMESTAMPTZ;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS delivery JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE begg_jobs ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+CREATE INDEX IF NOT EXISTS begg_jobs_owner_created_idx ON begg_jobs(owner_telegram_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS begg_users (telegram_user_id BIGINT PRIMARY KEY, username TEXT, first_name TEXT, last_name TEXT, language_code TEXT, is_bot BOOLEAN NOT NULL DEFAULT FALSE, first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS chat_id BIGINT;
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS destination TEXT;
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS pages_scanned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS reported_total INTEGER;
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS skipped_duplicates INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE begg_batches ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS uploader TEXT;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS studio TEXT;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS categories JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE begg_videos ADD COLUMN IF NOT EXISTS models JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS begg_jobs_status_created_idx ON begg_jobs(status, created_at);
 CREATE INDEX IF NOT EXISTS begg_jobs_batch_status_idx ON begg_jobs(batch_id, status);
 CREATE TABLE IF NOT EXISTS begg_user_settings (
@@ -112,7 +147,7 @@ export class PostgresStore {
              metadata=begg_videos.metadata || EXCLUDED.metadata, last_seen_at=NOW()
            RETURNING id`,
           [sourceKey, String(video.id), video.url, video.title || "Untitled", video.thumbnail || null,
-            Number(video.durationSeconds) || null, JSON.stringify({ uploader: video.uploader || null })]
+            Number(video.durationSeconds) || null, JSON.stringify(video)]
         );
         await client.query(
           "INSERT INTO begg_jobs (id,batch_id,video_id) VALUES ($1,$2,$3) ON CONFLICT (batch_id,video_id) DO NOTHING",
@@ -202,6 +237,66 @@ export class PostgresStore {
       "SELECT telegram_user_id::text AS user_id, is_allowed FROM begg_allowed_users"
     );
     return result.rows;
+  }
+
+  async upsertUser(user = {}) {
+    if (!this.pool || !user.id) return false;
+    await this.pool.query(
+      `INSERT INTO begg_users (telegram_user_id, username, first_name, last_name, language_code, is_bot)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (telegram_user_id) DO UPDATE SET
+       username=EXCLUDED.username, first_name=EXCLUDED.first_name, last_name=EXCLUDED.last_name,
+       language_code=EXCLUDED.language_code, is_bot=EXCLUDED.is_bot, last_seen_at=NOW()` ,
+      [String(user.id), user.username || null, user.first_name || null, user.last_name || null, user.language_code || null, Boolean(user.is_bot)]
+    );
+    return true;
+  }
+
+  async createIndividualJob({ ownerTelegramId, chatId, statusMessageId, sourceKey, video, destination }) {
+    if (!this.pool) return null;
+    const client = await this.pool.connect();
+    const jobId = randomUUID();
+    try {
+      await client.query("BEGIN");
+      const saved = await client.query(
+        `INSERT INTO begg_videos (source_key,source_video_id,page_url,title,thumbnail_url,duration_seconds,metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)
+         ON CONFLICT (source_key,source_video_id) DO UPDATE SET page_url=EXCLUDED.page_url,title=EXCLUDED.title,
+         thumbnail_url=COALESCE(EXCLUDED.thumbnail_url,begg_videos.thumbnail_url),
+         duration_seconds=COALESCE(EXCLUDED.duration_seconds,begg_videos.duration_seconds),
+         metadata=begg_videos.metadata || EXCLUDED.metadata,last_seen_at=NOW() RETURNING id`,
+        [sourceKey,String(video.id),video.url,video.title || "Untitled",video.thumbnail || null,Number(video.durationSeconds) || null,JSON.stringify(video)]
+      );
+      await client.query(
+        `INSERT INTO begg_jobs (id,batch_id,video_id,owner_telegram_id,chat_id,source_key,source_video_id,job_type,destination,status_message_id,metadata)
+         VALUES ($1,NULL,$2,$3,$4,$5,$6,'individual',$7,$8,$9::jsonb)`,
+        [jobId,saved.rows[0].id,String(ownerTelegramId),String(chatId),sourceKey,String(video.id),destination,statusMessageId,JSON.stringify({requestedVideo:video})]
+      );
+      await client.query("COMMIT");
+      return jobId;
+    } catch (error) { await client.query("ROLLBACK"); throw error; }
+    finally { client.release(); }
+  }
+
+  async updateJobRecord(jobId, patch = {}) {
+    if (!this.pool || !jobId) return false;
+    const file = patch.file || {};
+    await this.pool.query(
+      `UPDATE begg_jobs SET status=COALESCE($2,status),last_error=$3,
+       attempts=CASE WHEN $2='failed' THEN attempts+1 ELSE attempts END,
+       destination=COALESCE($4,destination),download_engine=COALESCE($5,download_engine),
+       file_name=COALESCE($6,file_name),file_path=COALESCE($7,file_path),file_size=COALESCE($8,file_size),
+       file_duration_seconds=COALESCE($9,file_duration_seconds),file_width=COALESCE($10,file_width),file_height=COALESCE($11,file_height),
+       download_started_at=COALESCE($12,download_started_at),download_finished_at=COALESCE($13,download_finished_at),
+       upload_started_at=COALESCE($14,upload_started_at),upload_finished_at=COALESCE($15,upload_finished_at),
+       delivery=delivery || $16::jsonb,metadata=metadata || $17::jsonb,updated_at=NOW() WHERE id=$1`,
+      [jobId,patch.status || null,patch.error ? String(patch.error).slice(0,4000) : null,patch.destination || null,
+       patch.downloadEngine || null,file.filename || null,file.path || null,Number(file.size) || null,
+       Number(file.metadata?.duration) || null,Number(file.metadata?.width) || null,Number(file.metadata?.height) || null,
+       patch.downloadStartedAt ? new Date(patch.downloadStartedAt) : null,patch.downloadFinishedAt ? new Date(patch.downloadFinishedAt) : null,
+       patch.uploadStartedAt ? new Date(patch.uploadStartedAt) : null,patch.uploadFinishedAt ? new Date(patch.uploadFinishedAt) : null,
+       JSON.stringify(patch.delivery || {}),JSON.stringify(patch.metadata || {})]
+    );
+    return true;
   }
 
   async close() {

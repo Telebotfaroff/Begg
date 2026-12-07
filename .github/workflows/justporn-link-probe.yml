@@ -15,11 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Inspect JustPorn page and verify download candidates
+      - name: Inspect and verify real download anchors
         shell: bash
         run: |
           python - <<'PY'
           import re, html, json, requests
+          from html.parser import HTMLParser
           from urllib.parse import urlsplit, urlunsplit
 
           PAGE = "https://www.justporn.com/video/298052/elsa-jean-fucks-after-a-long-day/"
@@ -31,55 +32,50 @@ jobs:
           s = requests.Session()
           r = s.get(PAGE, headers=headers, timeout=35)
           print("PAGE_STATUS:", r.status_code, "HTML_BYTES:", len(r.content), "FINAL_HOST:", urlsplit(r.url).netloc)
+          print("SESSION_COOKIE_NAMES:", sorted(s.cookies.get_dict().keys()))
           r.raise_for_status()
           source = html.unescape(r.text).replace("\\/", "/").replace("\\u0026", "&")
           candidates = []
+
+          class DownloadLinks(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() != "a":
+                      return
+                  a = dict(attrs)
+                  if "download-link" in a.get("class", "").split() and a.get("href"):
+                      self.links.append(a["href"])
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+
+          parser = DownloadLinks()
+          parser.feed(source)
+          for href in parser.links:
+              candidates.append(("download-anchor", href.replace("&amp;", "&")))
+          print("DOWNLOAD_ANCHOR_COUNT:", len(parser.links))
 
           for block in re.findall(r"""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", source, re.I | re.S):
               try:
                   data = json.loads(block)
                   nodes = data if isinstance(data, list) else [data]
                   for node in nodes:
-                      if isinstance(node, dict) and node.get("@type") == "VideoObject" and node.get("contentUrl"):
-                          candidates.append(("jsonld-contentUrl", node["contentUrl"]))
-                          print("JSONLD_TITLE:", node.get("name"))
-                          print("JSONLD_DURATION:", node.get("duration"))
+                      if isinstance(node, dict) and node.get("@type") == "VideoObject":
+                          print("JSONLD_TITLE:", node.get("name"), "DURATION:", node.get("duration"))
+                          if node.get("contentUrl"):
+                              candidates.append(("jsonld-contentUrl", node["contentUrl"]))
               except Exception:
                   pass
-
-          patterns = [
-              r"""https?://[^"'<>\s]+remote_control\.php[^"'<>\s]*""",
-              r"""(?:(?:https?:)?//)?storage2\.justporn\.com/remote_control\.php[^"'<>\s]*""",
-              r"""[^"'<>\s]*remote_control\.php[^"'<>\s]*""",
-          ]
-          seen = set()
-          for pattern in patterns:
-              for match in re.findall(pattern, source, re.I):
-                  value = match.strip().rstrip(");,").replace("&amp;", "&")
-                  if value.startswith("//"):
-                      value = "https:" + value
-                  elif value.startswith("/"):
-                      value = "https://www.justporn.com" + value
-                  if value not in seen:
-                      seen.add(value)
-                      candidates.append(("remote-control", value))
-
-          for term in ("remote_control.php", "download_filename", "download=true"):
-              pos = source.lower().find(term.lower())
-              print("PAGE_MARKER", term, "FOUND" if pos >= 0 else "NOT_FOUND")
-              if pos >= 0:
-                  print("MARKER_CONTEXT:", re.sub(r"\s+", " ", source[max(0,pos-350):pos+900])[:1200])
-
-          if not candidates:
-              print("NO_DIRECT_CANDIDATE_FOUND")
-              raise SystemExit(2)
 
           def safe_url(u):
               p = urlsplit(u)
               return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
 
-          verified = False
+          verified = []
+          seen = set()
           for kind, url in candidates:
+              if url in seen:
+                  continue
+              seen.add(url)
               print("CANDIDATE:", kind, safe_url(url))
               try:
                   h = dict(headers)
@@ -91,21 +87,21 @@ jobs:
                   clen = resp.headers.get("Content-Length", "")
                   disp = resp.headers.get("Content-Disposition", "")
                   final = urlsplit(resp.url)
-                  print("VERIFY:", kind, "STATUS:", resp.status_code, "FINAL_HOST:", final.netloc,
-                        "TYPE:", ctype, "RANGE:", crange, "LENGTH:", clen,
-                        "DISPOSITION:", disp[:180])
+                  match = re.search(r"/(\d+)$", crange)
+                  total = int(match.group(1)) if match else int(clen) if clen.isdigit() else 0
                   first = next(resp.iter_content(1), b"")
-                  print("FIRST_BYTE_COUNT:", len(first))
-                  is_video = ("video/" in ctype.lower() or ".mp4" in disp.lower()
-                              or ".mp4" in final.path.lower() or "octet-stream" in ctype.lower())
-                  if resp.status_code in (200, 206) and is_video and first:
-                      print("VERIFIED_WORKING_DOWNLOAD_CANDIDATE:", kind)
-                      verified = True
+                  print("VERIFY:", kind, "STATUS:", resp.status_code, "FINAL_HOST:", final.netloc,
+                        "TYPE:", ctype, "RANGE:", crange, "TOTAL_BYTES:", total,
+                        "DISPOSITION:", disp[:160], "FIRST_BYTE:", len(first))
+                  if resp.status_code in (200, 206) and first and total > 10_000_000:
+                      print("VERIFIED_FULL_VIDEO:", kind, "TOTAL_BYTES:", total)
+                      verified.append((kind, total, safe_url(url)))
                   resp.close()
               except Exception as e:
-                  print("VERIFY_ERROR:", kind, type(e).__name__, str(e)[:240])
+                  print("VERIFY_ERROR:", kind, type(e).__name__, str(e)[:220])
 
           if not verified:
-              print("NO_CANDIDATE_PASSED_VIDEO_RESPONSE_CHECK")
+              print("NO_FULL_VIDEO_LINK_VERIFIED")
               raise SystemExit(3)
+          print("VERIFIED_LINK_COUNT:", len(verified))
           PY

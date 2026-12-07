@@ -1,0 +1,69 @@
+name: WatchPorn model pagination probe
+
+on:
+  push:
+    branches: [telegram]
+    paths:
+      - ".github/workflows/watchporn-model-probe.yml"
+      - "src/providers/watchporn.js"
+      - "src/services/collection-engine.js"
+      - "src/index.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Probe Sky Wonderland model page and compare pagination
+        run: |
+          node --input-type=module <<'JS'
+          import { watchPorn } from "./src/providers/watchporn.js";
+          import { collectPageResults } from "./src/services/collection-engine.js";
+
+          const modelUrl = "https://watchporn.to/models/sky-wonderland/";
+          const result = await collectPageResults(watchPorn, modelUrl, {
+            maxItems: 1000,
+            pageSize: 50,
+            maxPages: 100,
+            onPage: info => console.log("BEGG_COLLECTOR_PAGE:", JSON.stringify(info))
+          });
+
+          const expected = new Map();
+          let expectedPages = 0;
+          for (let page = 1; page <= 100; page++) {
+            const listing = await watchPorn.collectPage(modelUrl, page, 50);
+            expectedPages = page;
+            for (const video of listing.videos || []) expected.set(String(video.id), video);
+            if (!listing.hasNext || !(listing.videos || []).length) break;
+          }
+
+          const resultIds = new Set(result.videos.map(video => String(video.id)));
+          const expectedIds = new Set(expected.keys());
+          const missing = [...expectedIds].filter(id => !resultIds.has(id));
+          const extra = [...resultIds].filter(id => !expectedIds.has(id));
+          console.log("WATCHPORN_MODEL_COLLECTION_RESULT:", JSON.stringify({
+            pagesScanned: result.pagesScanned,
+            expectedPages,
+            videosCollected: result.videos.length,
+            expectedVideos: expected.size,
+            uniqueIds: resultIds.size,
+            missingIds: missing,
+            extraIds: extra,
+            firstVideo: result.videos[0]?.title,
+            lastVideo: result.videos.at(-1)?.title
+          }, null, 2));
+
+          if (!result.videos.length || result.pagesScanned !== expectedPages ||
+              resultIds.size !== expected.size || missing.length || extra.length) {
+            throw new Error("BEGG model collector did not match WatchPorn's paginated model listing.");
+          }
+          JS

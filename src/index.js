@@ -493,7 +493,7 @@ async function startDownload(ctx, index, destination = null) {
         speed: progress.speed || 0,
         eta: progress.eta,
         elapsed: (now - startedAt) / 1000,
-        status: "Downloading to Colab",
+        status: progress.status || "Downloading to Colab",
         detail: "Source: " + (sessions.get(chatId)?.sourceKey || "selected provider") + " · Download engine: " + (details.downloadStrategy || "yt-dlp / HTTP fallback")
       });
       await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {

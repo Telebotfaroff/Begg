@@ -167,6 +167,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
   const maxBytes = Number(process.env.MAX_DOWNLOAD_MB || 1800) * 1024 * 1024;
   try {
     if (video.directUrl) {
+      onProgress({ current: 0, total: 0, speed: 0, eta: null, status: "Checking CDN and preparing parallel connections…" });
       let useAria2 = false;
       const requestHeaders = {
         "User-Agent": "Mozilla/5.0",
@@ -218,6 +219,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       }
 
       if (useAria2) {
+        onProgress({ current: 0, total: 0, speed: 0, eta: null, status: "CDN supports range requests · starting parallel download…" });
         console.info("[BEGG] Direct CDN supports byte ranges; using parallel aria2 connections.");
         try {
           await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video, signal);
@@ -231,6 +233,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           }
         }
       } else {
+        onProgress({ current: 0, total: 0, speed: 0, eta: null, status: "Starting single-stream download · CDN does not support ranges…" });
         console.warn("[BEGG] Direct CDN did not confirm byte-range support; using one HTTP stream. Speed depends on the CDN single-stream response.");
         await downloadAxiosStream(video, outputPath, maxBytes, onProgress, signal);
       }

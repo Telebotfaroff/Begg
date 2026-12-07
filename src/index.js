@@ -42,6 +42,7 @@ const channelConfigs = new Map();
 const OWNER_ID = "7367490186";
 const pendingChannelSetup = new Map();
 const pendingAccessAction = new Map();
+const pendingBatchSize = new Map();
 let botUserId = null;
 const validDestinations = new Set(["telegram", "filenext", "both"]);
 const configuredDestination = String(process.env.DEFAULT_UPLOAD_DESTINATION || "telegram").toLowerCase();
@@ -417,6 +418,20 @@ async function runSearch(ctx, query) {
       }
       details.relatedCount = relatedVideos.length;
       result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
+    } else if (isPageUrl && selected.key === "justporn" && /^\\/models\\/[^/]+\\/?$/i.test(new URL(query).pathname)) {
+      result = await collectPageResults(selected.provider, query, {
+        maxItems: 1000,
+        pageSize: 50,
+        maxPages: 100,
+        onPage: async info => {
+          await ctx.api.editMessageText(ctx.chat.id, status.message_id,
+            "🔎 <b>BEGG · MODEL COLLECTION</b>\\n\\n👤 <b>" + escapeHtml(new URL(query).pathname.split("/").filter(Boolean).at(-1).replace(/-/g, " ")) +
+            "</b>\\n📄 Pages scanned: <b>" + info.page + "</b>\\n🎞 Videos collected: <b>" + info.collected + "</b>",
+            { parse_mode: "HTML" }).catch(() => {});
+        }
+      });
+      result.query = new URL(query).pathname.split("/").filter(Boolean).at(-1).replace(/-/g, " ");
+      result.sourceUrl = query;
     } else {
       result = isPageUrl
         ? await selected.provider.collectPage(query, 1, resultLimit)
@@ -427,9 +442,11 @@ async function runSearch(ctx, query) {
       return;
     }
     sessions.set(ctx.chat.id, {
-      query: result.query || searchQuery, mode: videoPageUrl ? "video" : isPageUrl ? "page" : "search",
+      query: result.query || searchQuery,
+      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\\/models\\/[^/]+\\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
-      total: result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
+      pagesScanned: result.pagesScanned || 1,
+      total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
       provider: selected.provider, sourceKey: selected.key
     });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
@@ -605,9 +622,11 @@ async function runBatch(ctx, maxItems, destination = null) {
           { parse_mode: "HTML" }).catch(() => {});
       }
     };
-    const collection = state.mode === "page"
-      ? await collectPageResults(state.provider, state.pageUrl, collectOptions)
-      : await collectSearchResults(state.provider, state.query, collectOptions);
+    const collection = state.mode === "model-collection"
+      ? { videos: state.videos.slice(0, maxItems), pagesScanned: state.pagesScanned || 1, reportedTotal: state.videos.length }
+      : state.mode === "page"
+        ? await collectPageResults(state.provider, state.pageUrl, collectOptions)
+        : await collectSearchResults(state.provider, state.query, collectOptions);
     if (!collection.videos.length) {
       await ctx.api.editMessageText(chatId, status.message_id, "No videos were found in the selected result pages.");
       return;
@@ -935,6 +954,20 @@ bot.command("help", async ctx => {
 });
 bot.on("message:text", async ctx => {
   if (!isAllowed(ctx)) return;
+  const pendingBatch = pendingBatchSize.get(ctx.chat.id);
+  if (pendingBatch && pendingBatch.userId === String(ctx.from.id)) {
+    const value = ctx.message.text.trim();
+    if (value === "/cancel") {
+      pendingBatchSize.delete(ctx.chat.id);
+      return ctx.reply("Custom batch cancelled.");
+    }
+    const count = Number(value);
+    if (!/^\\d+$/.test(value) || !Number.isSafeInteger(count) || count < 1 || count > pendingBatch.max) {
+      return ctx.reply("Send a whole number between 1 and " + pendingBatch.max + ", or /cancel.");
+    }
+    pendingBatchSize.delete(ctx.chat.id);
+    return runBatch(ctx, count);
+  }
   const pendingAccess = pendingAccessAction.get(String(ctx.from.id));
   if (pendingAccess) {
     if (ctx.message.text.trim() === "/cancel") {
@@ -1003,15 +1036,39 @@ bot.callbackQuery(/^page:/, async ctx => {
 bot.callbackQuery(/^batch:menu$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
-  const keyboard = new InlineKeyboard()
-    .text("10 videos", "batch:run:10").text("25 videos", "batch:run:25").row()
-    .text("50 videos", "batch:run:50").text("100 videos", "batch:run:100").row()
-    .text("Cancel", "batch:cancel");
+  const state = sessions.get(ctx.chat.id);
+  const available = state?.mode === "model-collection" ? state.videos.length : 1000;
+  const sizes = [10, 25, 50, 100, 250, 500].filter(size => size < available);
+  const keyboard = new InlineKeyboard();
+  for (let i = 0; i < sizes.length; i += 2) {
+    keyboard.text(sizes[i] + " videos", "batch:run:" + sizes[i]);
+    if (sizes[i + 1]) keyboard.text(sizes[i + 1] + " videos", "batch:run:" + sizes[i + 1]);
+    keyboard.row();
+  }
+  if (state?.mode === "model-collection") {
+    keyboard.text("📥 All " + available + " videos", "batch:run:" + available).row();
+  } else {
+    keyboard.text("📥 Up to 1000", "batch:run:1000").row();
+  }
+  keyboard.text("✏️ Custom amount", "batch:custom").row().text("Cancel", "batch:cancel");
   await ctx.api.editMessageReplyMarkup(ctx.chat.id, ctx.callbackQuery.message.message_id, { reply_markup: keyboard });
 });
-bot.callbackQuery(/^batch:run:(3|10|25|50|100)$/, async ctx => {
+bot.callbackQuery(/^batch:custom$/, async ctx => {
+  if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
+  const state = sessions.get(ctx.chat.id);
+  if (!state?.videos?.length) return ctx.answerCallbackQuery({ text: "Search again first." });
+  const max = state.mode === "model-collection" ? state.videos.length : 1000;
+  pendingBatchSize.set(ctx.chat.id, { userId: String(ctx.from.id), max });
+  await ctx.answerCallbackQuery();
+  await ctx.reply("✏️ Send how many videos to queue (1–" + max + "). Send /cancel to stop.");
+});
+bot.callbackQuery(/^batch:run:(\\d{1,4})$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const count = Number(ctx.callbackQuery.data.split(":")[2]);
+  const state = sessions.get(ctx.chat.id);
+  if (!Number.isInteger(count) || count < 1 || (state?.mode === "model-collection" && count > state.videos.length)) {
+    return ctx.answerCallbackQuery({ text: "Invalid batch size.", show_alert: true });
+  }
   await ctx.answerCallbackQuery();
   await runBatch(ctx, count);
 });

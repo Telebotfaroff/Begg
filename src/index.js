@@ -711,29 +711,36 @@ async function runBatch(ctx, maxItems, destination = null) {
             }), { parse_mode: "HTML" }).catch(() => {});
           });
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
-          let lastUploadUpdate = 0, lastUploadBytes = 0, lastUploadAt = Date.now();
           const uploadStarted = Date.now();
+          const uploadProgressByTarget = new Map();
           await ctx.api.editMessageText(chatId, itemStatus.message_id,
-            "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
-            "</b>\n📦 " + formatBytes(file.size) + "\n\n⏳ Waiting for an upload slot…",
+            "✅ <b>DOWNLOAD COMPLETE</b>\\n\\n📄 <b>" + escapeHtml(file.filename) +
+            "</b>\\n📦 " + formatBytes(file.size) + "\\n\\n⏳ Waiting for an upload slot…",
             { parse_mode: "HTML" }).catch(() => {});
           const delivery = await uploadQueue.add(() => deliverFile({
             destination, chatId, file, details, channels,
             onStatus: async (target, current, total) => {
               const now = Date.now();
-              if (typeof current === "number" && now - lastUploadUpdate < 4000 && current < total) return;
+              const progressState = uploadProgressByTarget.get(target) || { lastUpdate: 0, lastBytes: 0, lastAt: uploadStarted };
+              if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
               const speed = typeof current === "number"
-                ? Math.max(0, current - lastUploadBytes) / Math.max(0.25, (now - lastUploadAt) / 1000) : 0;
+                ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
               const message = typeof current === "number" ? progressMessage({
                 phase: "upload", filename: file.filename, current, total,
                 speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null,
                 elapsed: (now - uploadStarted) / 1000,
                 status: "Video " + (index + 1) + "/" + selectedVideos.length + " · " + target,
-                detail: target === "FileNext" ? "FileNext concurrent upload limit: " + fileNextUploadConcurrency : "Telegram upload queue"
-              }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n" + escapeHtml(file.filename);
-              await ctx.api.editMessageText(chatId, itemStatus.message_id, message, { parse_mode: "HTML" }).catch(() => {});
-              if (typeof current === "number") { lastUploadBytes = current; lastUploadAt = now; }
-              lastUploadUpdate = now;
+                detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
+              }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\\n\\n" + escapeHtml(file.filename) + "\\n\\n⏳ Preparing upload…";
+              await ctx.api.editMessageText(chatId, itemStatus.message_id, message, { parse_mode: "HTML" }).catch(error => {
+                console.warn("[BEGG] Batch upload notification update failed:", error.message);
+              });
+              if (typeof current === "number") {
+                progressState.lastBytes = current;
+                progressState.lastAt = now;
+              }
+              progressState.lastUpdate = now;
+              uploadProgressByTarget.set(target, progressState);
             }
           }));
           if (!delivery.failures.length) unlinkSync(file.path);

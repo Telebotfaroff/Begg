@@ -35,8 +35,7 @@ jobs:
           source = html.unescape(r.text).replace("\\/", "/").replace("\\u0026", "&")
           candidates = []
 
-          # Extract JSON-LD contentUrl and any explicit remote-control download URL.
-          for block in re.findall(r'<script[^>]+type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>', source, re.I | re.S):
+          for block in re.findall(r"""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", source, re.I | re.S):
               try:
                   data = json.loads(block)
                   nodes = data if isinstance(data, list) else [data]
@@ -49,15 +48,14 @@ jobs:
                   pass
 
           patterns = [
-              r'https?://[^"\\'<>\\s]+remote_control\\.php[^"\\'<>\\s]*',
-              r'(?:(?:https?:)?//)?storage2\\.justporn\\.com/remote_control\\.php[^"\\'<>\\s]*',
-              r'[^"\\'<>\\s]*remote_control\\.php[^"\\'<>\\s]*',
+              r"""https?://[^"'<>\s]+remote_control\.php[^"'<>\s]*""",
+              r"""(?:(?:https?:)?//)?storage2\.justporn\.com/remote_control\.php[^"'<>\s]*""",
+              r"""[^"'<>\s]*remote_control\.php[^"'<>\s]*""",
           ]
           seen = set()
           for pattern in patterns:
               for match in re.findall(pattern, source, re.I):
-                  value = match.strip().rstrip(");,")
-                  value = value.replace("&amp;", "&")
+                  value = match.strip().rstrip(");,").replace("&amp;", "&")
                   if value.startswith("//"):
                       value = "https:" + value
                   elif value.startswith("/"):
@@ -66,12 +64,11 @@ jobs:
                       seen.add(value)
                       candidates.append(("remote-control", value))
 
-          # Print nearby download markup even when the URL is assembled dynamically.
-          for term in ("remote_control.php", "download_filename", "download=true", "Download"):
+          for term in ("remote_control.php", "download_filename", "download=true"):
               pos = source.lower().find(term.lower())
               print("PAGE_MARKER", term, "FOUND" if pos >= 0 else "NOT_FOUND")
-              if pos >= 0 and term != "Download":
-                  print("MARKER_CONTEXT:", re.sub(r"\\s+", " ", source[max(0,pos-350):pos+900])[:1200])
+              if pos >= 0:
+                  print("MARKER_CONTEXT:", re.sub(r"\s+", " ", source[max(0,pos-350):pos+900])[:1200])
 
           if not candidates:
               print("NO_DIRECT_CANDIDATE_FOUND")

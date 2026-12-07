@@ -124,7 +124,7 @@ export class PostgresStore {
     return true;
   }
 
-  async createBatch({ ownerTelegramId, sourceKey, sourceUrl, queryText = null, mode = "manual", videos }) {
+  async createBatch({ ownerTelegramId, chatId = null, sourceKey, sourceUrl, queryText = null, mode = "manual", destination = null, pagesScanned = 0, reportedTotal = null, skippedDuplicates = 0, metadata = {}, videos }) {
     if (!this.pool) throw new Error("DATABASE_URL is not configured.");
     if (!Array.isArray(videos) || !videos.length) throw new Error("A batch must contain at least one video.");
     const client = await this.pool.connect();
@@ -132,8 +132,11 @@ export class PostgresStore {
     try {
       await client.query("BEGIN");
       await client.query(
-        "INSERT INTO begg_batches (id, owner_telegram_id, source_key, source_url, query_text, mode, selected_count) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-        [batchId, String(ownerTelegramId), sourceKey, sourceUrl, queryText, mode, videos.length]
+        `INSERT INTO begg_batches
+         (id,owner_telegram_id,chat_id,source_key,source_url,query_text,mode,destination,selected_count,pages_scanned,reported_total,skipped_duplicates,metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)`,
+        [batchId,String(ownerTelegramId),chatId ? String(chatId) : null,sourceKey,sourceUrl,queryText,mode,destination,
+          videos.filter(video => video.id && video.url).length,pagesScanned,reportedTotal,skippedDuplicates,JSON.stringify(metadata)]
       );
       for (const video of videos) {
         if (!video.id || !video.url) continue;
@@ -150,8 +153,12 @@ export class PostgresStore {
             Number(video.durationSeconds) || null, JSON.stringify(video)]
         );
         await client.query(
-          "INSERT INTO begg_jobs (id,batch_id,video_id) VALUES ($1,$2,$3) ON CONFLICT (batch_id,video_id) DO NOTHING",
-          [randomUUID(), batchId, saved.rows[0].id]
+          `INSERT INTO begg_jobs
+           (id,batch_id,video_id,owner_telegram_id,chat_id,source_key,source_video_id,job_type,destination,metadata)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'batch',$8,$9::jsonb)
+           ON CONFLICT (batch_id,video_id) DO NOTHING`,
+          [randomUUID(),batchId,saved.rows[0].id,String(ownerTelegramId),chatId ? String(chatId) : null,
+            sourceKey,String(video.id),destination,JSON.stringify({ queuedVideo: video })]
         );
       }
       await client.query("COMMIT");

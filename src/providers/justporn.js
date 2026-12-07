@@ -204,7 +204,14 @@ export class JustPornProvider {
       { label: flash.video_alt_url_text || "720p", url: flash.video_alt_url, size: flash.video_alt_url_size },
       { label: flash.video_url_text || "480p", url: flash.video_url, size: flash.video_url_size }
     ].filter(item => item.url).map(item => ({ ...item, url: absolute(item.url), source: "player" }));
-    const qualities = downloadQualities.length ? downloadQualities : playerQualities;
+    // Preserve the previously working JustPorn player-media URL as the primary
+    // source. The explicit get_file menu links are a fallback because some
+    // Colab/CDN sessions receive a tiny playback placeholder from those links.
+    const qualities = playerQualities.length ? playerQualities : downloadQualities;
+    const preferredPlayer = playerQualities.find(item => /1080p/i.test(item.label))
+      || playerQualities.find(item => /720p/i.test(item.label))
+      || playerQualities.find(item => /480p/i.test(item.label))
+      || playerQualities[0];
     const preferredDownload = downloadQualities.find(item => /1080p/i.test(item.label))
       || downloadQualities.find(item => /720p/i.test(item.label))
       || downloadQualities.find(item => /480p/i.test(item.label))
@@ -213,9 +220,9 @@ export class JustPornProvider {
     return {
       ...video, id: String(flash.video_id || video.id), title,
       duration: displayDuration(durationValue), durationSeconds: durationSeconds(durationValue) || video.durationSeconds || 0,
-      thumbnail: absolute(thumbnail), directUrl: preferredDownload?.url || qualities[0]?.url || absolute(jsonLd.contentUrl), hlsUrl: "",
+      thumbnail: absolute(thumbnail), directUrl: preferredPlayer?.url || preferredDownload?.url || absolute(jsonLd.contentUrl), hlsUrl: "",
       // The signed MP4 is hosted by JustPorn's player; use its page as the HTTP Referer.
-      referer: target, downloadStrategy: "aria2", downloadConnections: 1,
+      referer: target, downloadStrategy: "aria2", downloadConnections: Math.max(1, Math.min(16, Number(process.env.DOWNLOAD_CONNECTIONS || 8))),
       httpHeaders: pageCookies ? { Cookie: pageCookies } : {},
       qualities, width: Number(flash.player_width) || undefined, height: Number(flash.player_height) || undefined,
       tags: String(flash.video_tags || "").split(",").map(x => x.trim()).filter(Boolean),

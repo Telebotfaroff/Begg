@@ -29,6 +29,26 @@ export function escapeHtml(value) {
   })[char]);
 }
 
+export function buildVideoCaption(details = {}, file = {}) {
+  const title = String(details.title || file.filename || "Untitled video").replace(/\\s+/g, " ").trim();
+  const source = String(details.sourceKey || "").replace(/^./, value => value.toUpperCase());
+  const duration = details.duration || (details.durationSeconds ? formatDuration(details.durationSeconds) : "");
+  const width = Number(details.width || file.metadata?.width || 0);
+  const height = Number(details.height || file.metadata?.height || 0);
+  const quality = details.quality || (width && height ? width + "×" + height : "");
+  const lines = [
+    "🎬 " + title,
+    "",
+    "📦 " + formatBytes(file.size || 0),
+    duration ? "⏱ " + duration : "",
+    quality ? "🎞 " + quality : "",
+    source ? "🌐 " + source : "",
+    "",
+    "⚡ Uploaded with BEGG"
+  ].filter(Boolean);
+  return lines.join("\\n").slice(0, 1000);
+}
+
 export function progressMessage({
   phase, filename, current = 0, total = 0, totalEstimated = false,
   speed = 0, eta = null, elapsed = 0, detail = "", status = ""
@@ -37,7 +57,7 @@ export function progressMessage({
   const safeTotal = Math.max(0, Number(total) || 0);
   const safeSpeed = Math.max(0, Number(speed) || 0);
   const percent = safeTotal > 0 ? Math.min(100, Math.floor(safeCurrent * 100 / safeTotal)) : null;
-  const heading = phase === "download" ? "⬇️ <b>BEGG · DOWNLOADING</b>" : "⬆️ <b>BEGG · TELEGRAM UPLOAD</b>";
+  const heading = phase === "download" ? "⬇️ <b>BEGG · DOWNLOADING</b>" : "⬆️ <b>BEGG · UPLOADING</b>";
   const sizeText = safeTotal > 0
     ? (totalEstimated ? "~" : "") + formatBytes(safeTotal)
     : (safeCurrent > 0 ? formatBytes(safeCurrent) + " transferred · total unknown" : "Detecting file size…");

@@ -7,6 +7,9 @@ import { Transform } from "node:stream";
 import { spawn } from "node:child_process";
 
 const safeName = value => String(value || "video").normalize("NFKD").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 90) || "video";
+const abortError = () => Object.assign(new Error("Download cancelled by user."), { name: "AbortError" });
+const throwIfAborted = signal => { if (signal?.aborted) throw abortError(); };
+
 const parseBytes = value => {
   const match = String(value).match(/^([\d.]+)\s*(B|KiB|MiB|GiB|TiB)?$/i);
   if (!match) return 0;
@@ -14,7 +17,7 @@ const parseBytes = value => {
   return Number(match[1]) * (units[match[2] || "B"] || 1);
 };
 
-function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, video = {}) {
+function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, video = {}, signal) {
   return new Promise((resolve, reject) => {
     const args = [
       "--continue=false", "--allow-overwrite=true", "--auto-file-renaming=false",
@@ -28,7 +31,10 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
       "--header=Referer: " + (video.referer || "https://xfeed.com/"), "--dir=" + directory, "--out=" + filename,
       url
     ];
+    if (signal?.aborted) return reject(abortError());
     const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
+    const abort = () => child.kill("SIGTERM");
+    signal?.addEventListener("abort", abort, { once: true });
     let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
@@ -64,14 +70,14 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
   });
 }
 
-function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video = {}) {
+function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video = {}, signal) {
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", [
       "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
       "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: " + (video.referer || "https://xfeed.com/") + "\\r\\n",
       "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-fs", String(maxBytes), outputPath
     ], { stdio: ["ignore", "pipe", "pipe"] });
-    let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
+    if (signal?.aborted) { child.kill("SIGTERM"); return reject(abortError()); }\n    const abort = () => child.kill("SIGTERM");\n    signal?.addEventListener("abort", abort, { once: true });\n    let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
       buffer += chunk;
@@ -112,7 +118,7 @@ async function probeVideo(filePath) {
   });
 }
 
-async function downloadAxiosStream(video, outputPath, maxBytes, onProgress) {
+async function downloadAxiosStream(video, outputPath, maxBytes, onProgress, signal) {
   const response = await axios.get(video.directUrl, {
     responseType: "stream",
     timeout: 60000,
@@ -141,10 +147,10 @@ async function downloadAxiosStream(video, outputPath, maxBytes, onProgress) {
     }
     callback(null, chunk);
   }});
-  await pipeline(response.data, meter, createWriteStream(outputPath));
+  await pipeline(response.data, meter, createWriteStream(outputPath), { signal });
 }
 
-async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}) {
+async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}, signal) {
   mkdirSync(directory, { recursive: true });
   const filename = safeName(video.title) + "-" + (video.id || randomUUID()) + ".mp4";
   const outputPath = join(directory, filename);
@@ -161,7 +167,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         const head = await axios.head(video.directUrl, {
           timeout: 20000,
           headers: requestHeaders,
-          validateStatus: status => status >= 200 && status < 500
+          validateStatus: status => status >= 200 && status < 500,\n          signal
         });
         const length = Number(head.headers["content-length"] || 0);
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -199,12 +205,12 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
 
       if (useAria2) {
         try {
-          await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video);
+          await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video, signal);
         } catch (ariaError) {
           try { unlinkSync(outputPath); } catch {}
           console.warn("[BEGG] aria2 failed; retrying the same MP4 as a single HTTP stream:", ariaError.message);
           try {
-            await downloadAxiosStream(video, outputPath, maxBytes, onProgress);
+            await downloadAxiosStream(video, outputPath, maxBytes, onProgress, signal);
           } catch (httpError) {
             throw new Error("aria2: " + ariaError.message + " | single-stream HTTP: " + httpError.message);
           }
@@ -213,9 +219,9 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         await downloadAxiosStream(video, outputPath, maxBytes, onProgress);
       }
     } else if (video.hlsUrl) {
-      await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes, video);
+      await runFfmpeg(video.hlsUrl, outputPath, video.durationSeconds, onProgress, maxBytes, video, signal);
     } else throw new Error("No direct MP4 or HLS URL was found for this video.");
-    const size = statSync(outputPath).size;
+    throwIfAborted(signal);\n    const size = statSync(outputPath).size;
     if (!size) throw new Error("Downloaded file is empty.");
     if (size >= maxBytes) throw new Error("Download reached MAX_DOWNLOAD_MB and may be incomplete.");
     const metadata = await probeVideo(outputPath);
@@ -236,7 +242,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
 }
 
 
-function runYtDlp(video, outputBase, maxBytes, onProgress) {
+function runYtDlp(video, outputBase, maxBytes, onProgress, signal) {
   return new Promise((resolve, reject) => {
     const target = video.directUrl || video.hlsUrl || video.webpageUrl || video.url || video.pageUrl;
     if (!target) return reject(new Error("No Xfeed page or media URL is available for yt-dlp."));
@@ -251,7 +257,7 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];
-    const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+    if (signal?.aborted) return reject(abortError());\n    const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });\n    const abort = () => child.kill("SIGTERM");\n    signal?.addEventListener("abort", abort, { once: true });
     let stdout = "", stderr = "", stdoutBuffer = "", stderrBuffer = "", lastProgressKey = "";
     const consumeProgress = rawLine => {
       const line = String(rawLine).trim();
@@ -304,14 +310,14 @@ function runYtDlp(video, outputBase, maxBytes, onProgress) {
   });
 }
 
-export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}) {
+export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR || "/content/begg-storage", onProgress = () => {}, signal) {
   mkdirSync(directory, { recursive: true });
 
   // JustPorn's signed MP4 endpoints work best with the direct aria2/HTTP path.
   // Match the known-good Justp branch instead of sending these URLs through yt-dlp.
   if (video.downloadStrategy === "aria2") {
     console.log("[BEGG] JustPorn direct download: aria2/HTTP with video-page Referer");
-    const result = await fallbackDownloadVideo(video, directory, onProgress);
+    const result = await fallbackDownloadVideo(video, directory, onProgress, signal);
     return { ...result, downloader: video.directUrl ? "aria2/axios" : "ffmpeg" };
   }
 
@@ -321,7 +327,7 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
   let ytError;
   try {
     console.log("[BEGG] yt-dlp primary download:", video.title || video.id || "Xfeed video");
-    const filePath = await runYtDlp(video, outputBase, maxBytes, onProgress);
+    const filePath = await runYtDlp(video, outputBase, maxBytes, onProgress, signal);
     const size = statSync(filePath).size;
     if (!size) throw new Error("yt-dlp produced an empty file.");
     if (size > maxBytes) { try { unlinkSync(filePath); } catch {} throw new Error("Video exceeds MAX_DOWNLOAD_MB."); }

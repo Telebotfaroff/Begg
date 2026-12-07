@@ -32,7 +32,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
       url
     ];
     if (signal?.aborted) return reject(abortError());
-    const child = spawn("aria2c", args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn("aria2c", args, { stdio: ["ignore", "pipe", "pipe"] });
     const abort = () => child.kill("SIGTERM");
     signal?.addEventListener("abort", abort, { once: true });
     let stderr = "", stdout = "", progressBuffer = "", lastProgressKey = "", lastBytes = 0, lastAt = Date.now(), lastSpeed = 0;
@@ -62,8 +62,10 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
         onProgress({ current: lastBytes, total: 0, speed: lastSpeed, eta: null, unit: "bytes" });
       }
     });
-    child.on("error", reject);
+    child.on("error", error => { signal?.removeEventListener("abort", abort); reject(signal?.aborted ? abortError() : error); });
     child.on("close", code => {
+      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) return reject(abortError());
       if (code === 0) resolve();
       else reject(new Error("aria2c failed (exit " + code + "): " + (stderr || stdout || "aria2c returned no diagnostic output").slice(-1600)));
     });
@@ -100,8 +102,8 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video
       }
     });
     child.stderr.on("data", chunk => { stderr += chunk.toString(); });
-    child.on("error", reject);
-    child.on("close", code => code === 0 ? resolve() : reject(new Error("ffmpeg failed: " + stderr.slice(-1200))));
+    child.on("error", error => { signal?.removeEventListener("abort", abort); reject(signal?.aborted ? abortError() : error); });
+    child.on("close", code => { signal?.removeEventListener("abort", abort); if (signal?.aborted) return reject(abortError()); code === 0 ? resolve() : reject(new Error("ffmpeg failed: " + stderr.slice(-1200))); });
   });
 }
 
@@ -177,6 +179,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
         if (head.status >= 400) throw new Error("Source returned HTTP " + head.status);
       } catch (error) {
+        if (signal?.aborted) throw abortError();
         if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;
         // Some video CDNs reject HEAD even though normal and ranged GET requests work.
       }
@@ -201,6 +204,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           throw new Error("Source returned HTTP " + probe.status);
         }
       } catch (error) {
+        if (signal?.aborted) throw abortError();
         if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;
         useAria2 = false;
       } finally {

@@ -1,0 +1,114 @@
+name: JustPorn download-link probe
+
+on:
+  push:
+    branches: [telegram]
+    paths:
+      - ".github/workflows/justporn-link-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect JustPorn page and verify download candidates
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re, html, json, requests
+          from urllib.parse import urlsplit, urlunsplit
+
+          PAGE = "https://www.justporn.com/video/298052/elsa-jean-fucks-after-a-long-day/"
+          headers = {
+              "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              "Accept-Language": "en-US,en;q=0.9",
+          }
+          s = requests.Session()
+          r = s.get(PAGE, headers=headers, timeout=35)
+          print("PAGE_STATUS:", r.status_code, "HTML_BYTES:", len(r.content), "FINAL_HOST:", urlsplit(r.url).netloc)
+          r.raise_for_status()
+          source = html.unescape(r.text).replace("\\/", "/").replace("\\u0026", "&")
+          candidates = []
+
+          # Extract JSON-LD contentUrl and any explicit remote-control download URL.
+          for block in re.findall(r'<script[^>]+type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>', source, re.I | re.S):
+              try:
+                  data = json.loads(block)
+                  nodes = data if isinstance(data, list) else [data]
+                  for node in nodes:
+                      if isinstance(node, dict) and node.get("@type") == "VideoObject" and node.get("contentUrl"):
+                          candidates.append(("jsonld-contentUrl", node["contentUrl"]))
+                          print("JSONLD_TITLE:", node.get("name"))
+                          print("JSONLD_DURATION:", node.get("duration"))
+              except Exception:
+                  pass
+
+          patterns = [
+              r'https?://[^"\\'<>\\s]+remote_control\\.php[^"\\'<>\\s]*',
+              r'(?:(?:https?:)?//)?storage2\\.justporn\\.com/remote_control\\.php[^"\\'<>\\s]*',
+              r'[^"\\'<>\\s]*remote_control\\.php[^"\\'<>\\s]*',
+          ]
+          seen = set()
+          for pattern in patterns:
+              for match in re.findall(pattern, source, re.I):
+                  value = match.strip().rstrip(");,")
+                  value = value.replace("&amp;", "&")
+                  if value.startswith("//"):
+                      value = "https:" + value
+                  elif value.startswith("/"):
+                      value = "https://www.justporn.com" + value
+                  if value not in seen:
+                      seen.add(value)
+                      candidates.append(("remote-control", value))
+
+          # Print nearby download markup even when the URL is assembled dynamically.
+          for term in ("remote_control.php", "download_filename", "download=true", "Download"):
+              pos = source.lower().find(term.lower())
+              print("PAGE_MARKER", term, "FOUND" if pos >= 0 else "NOT_FOUND")
+              if pos >= 0 and term != "Download":
+                  print("MARKER_CONTEXT:", re.sub(r"\\s+", " ", source[max(0,pos-350):pos+900])[:1200])
+
+          if not candidates:
+              print("NO_DIRECT_CANDIDATE_FOUND")
+              raise SystemExit(2)
+
+          def safe_url(u):
+              p = urlsplit(u)
+              return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+
+          verified = False
+          for kind, url in candidates:
+              print("CANDIDATE:", kind, safe_url(url))
+              try:
+                  h = dict(headers)
+                  h["Referer"] = PAGE
+                  h["Range"] = "bytes=0-0"
+                  resp = s.get(url, headers=h, stream=True, allow_redirects=True, timeout=35)
+                  ctype = resp.headers.get("Content-Type", "")
+                  crange = resp.headers.get("Content-Range", "")
+                  clen = resp.headers.get("Content-Length", "")
+                  disp = resp.headers.get("Content-Disposition", "")
+                  final = urlsplit(resp.url)
+                  print("VERIFY:", kind, "STATUS:", resp.status_code, "FINAL_HOST:", final.netloc,
+                        "TYPE:", ctype, "RANGE:", crange, "LENGTH:", clen,
+                        "DISPOSITION:", disp[:180])
+                  first = next(resp.iter_content(1), b"")
+                  print("FIRST_BYTE_COUNT:", len(first))
+                  is_video = ("video/" in ctype.lower() or ".mp4" in disp.lower()
+                              or ".mp4" in final.path.lower() or "octet-stream" in ctype.lower())
+                  if resp.status_code in (200, 206) and is_video and first:
+                      print("VERIFIED_WORKING_DOWNLOAD_CANDIDATE:", kind)
+                      verified = True
+                  resp.close()
+              except Exception as e:
+                  print("VERIFY_ERROR:", kind, type(e).__name__, str(e)[:240])
+
+          if not verified:
+              print("NO_CANDIDATE_PASSED_VIDEO_RESPONSE_CHECK")
+              raise SystemExit(3)
+          PY

@@ -140,13 +140,14 @@ export class JustPornProvider {
     const type = kind === "models" ? "models" : "categories";
     let parsed;
     try { parsed = new URL(String(url || "")); } catch { throw new Error("Invalid JustPorn " + type + " URL."); }
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, "");
-    const pathname = parsed.pathname.replace(/\\/{2,}/g, "/");
+    const rawHost = parsed.hostname.toLowerCase();
+    const host = rawHost.startsWith("www.") ? rawHost.slice(4) : rawHost;
+    const pathname = "/" + parsed.pathname.split("/").filter(Boolean).join("/") + "/";
     if (host !== "justporn.com" || !pathname.startsWith("/" + type + "/")) {
       throw new Error("Invalid JustPorn " + type + " URL. Open a JustPorn " + type + " page and send its full URL.");
     }
     // Canonicalize both www and non-www links before pagination.
-    const base = "https://www.justporn.com" + pathname.replace(/\\/$/, "") + "/";
+    const base = "https://www.justporn.com" + pathname;
     const pageNo = Math.max(1, Number(page) || 1);
     const target = pageNo === 1 ? base : (base.endsWith("/") ? base.slice(0, -1) : base) + "/" + pageNo + "/";
     const response = await http.get(target);

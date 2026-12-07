@@ -202,10 +202,17 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           signal
         });
         const contentRange = String(probe.headers["content-range"] || "");
+        const contentType = String(probe.headers["content-type"] || "").toLowerCase();
         const rangeMatch = contentRange.match(/^bytes\s+0-0\/(\d+)$/i);
         const total = Number(rangeMatch?.[1] || 0);
         if (probe.status === 206 && rangeMatch && total > 0) {
           if (total > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
+          if (video.sourceKey === "justporn" && !/(video\/|octet-stream)/i.test(contentType)) {
+            throw new Error("JustPorn download endpoint did not return a video file (" + (contentType || "unknown content type") + ").");
+          }
+          if (video.sourceKey === "justporn" && Number(video.durationSeconds) > 30 && total < 1024 * 1024) {
+            throw new Error("JustPorn returned a preview/placeholder (" + total + " bytes); refusing to download it.");
+          }
           useAria2 = true;
         } else if (probe.status >= 400) {
           throw new Error("Source returned HTTP " + probe.status);

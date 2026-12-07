@@ -444,13 +444,24 @@ async function startDownload(ctx, index, destination = null) {
     { parse_mode: "HTML" }
   );
 
+  const persistentJobId = databaseReady ? await store.createIndividualJob({
+    ownerTelegramId: ctx.from.id, chatId, statusMessageId: status.message_id,
+    sourceKey, video, destination
+  }) : null;
+  if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "queued" });
+
   const downloadTask = downloadQueue.add(async () => {
+    if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "downloading", downloadStartedAt: Date.now() });
     const startedAt = Date.now();
     await ctx.api.editMessageText(chatId, status.message_id,
       "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n📄 <b>" + title + "</b>\n\n🌐 Resolving source and checking media streams…",
       { parse_mode: "HTML" });
     const details = await provider.getVideo(video);
     details.sourceKey = sourceKey;
+    if (persistentJobId) await store.updateJobRecord(persistentJobId, {
+      metadata: { resolvedDetails: details },
+      downloadEngine: details.downloadStrategy || "yt-dlp / HTTP fallback"
+    });
     let lastUpdate = 0;
     const file = await downloadVideo(details, storage, async progress => {
       const now = Date.now();
@@ -474,6 +485,10 @@ async function startDownload(ctx, index, destination = null) {
     });
 
     const downloadFinishedAt = Date.now();
+    if (persistentJobId) await store.updateJobRecord(persistentJobId, {
+      status: "downloaded", file, downloadFinishedAt,
+      metadata: { downloadSeconds: (downloadFinishedAt - startedAt) / 1000 }
+    });
     await ctx.api.editMessageText(chatId, status.message_id,
       "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
       "</b>\n📦 <b>Verified size:</b> " + formatBytes(file.size) +
@@ -507,6 +522,16 @@ async function startDownload(ctx, index, destination = null) {
         });
 
         const uploadFinishedAt = Date.now();
+        if (persistentJobId) await store.updateJobRecord(persistentJobId, {
+          status: delivery.failures.length ? "failed" : "completed",
+          file, destination, uploadStartedAt: uploadStarted, uploadFinishedAt,
+          delivery: {
+            successes: delivery.successes.map(item => ({ destination: item.destination, target: item.target, url: item.url, chatFallback: item.chatFallback })),
+            failures: delivery.failures.map(error => String(error.message || error))
+          },
+          error: delivery.failures.map(error => error.message).join(" | ") || null,
+          metadata: { uploadSeconds: (uploadFinishedAt - uploadStarted) / 1000 }
+        });
         if (!delivery.failures.length) unlinkSync(file.path);
         const deliveredText = delivery.successes.map(formatDeliverySuccess).join("\n");
         const failedText = delivery.failures.length ? "\n\n⚠️ Failed: " + delivery.failures.map(error => escapeHtml(error.message.slice(0, 220))).join("\n") : "";
@@ -521,6 +546,7 @@ async function startDownload(ctx, index, destination = null) {
           { parse_mode: "HTML" });
       });
     } catch (error) {
+      if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "failed", error: error.message, metadata: { stage: "upload" } }).catch(() => {});
       console.error("Upload failed:", error);
       await ctx.api.editMessageText(chatId, status.message_id,
         "❌ <b>BEGG · UPLOAD FAILED</b>\n\n📄 <b>File:</b> " + escapeHtml(file.filename) +
@@ -530,6 +556,7 @@ async function startDownload(ctx, index, destination = null) {
         { parse_mode: "HTML" }).catch(() => {});
     }
   }).catch(async error => {
+    if (persistentJobId) await store.updateJobRecord(persistentJobId, { status: "failed", error: error.message, metadata: { stage: "download" } }).catch(() => {});
     console.error("Download failed:", error);
     await ctx.api.editMessageText(chatId, status.message_id,
       "❌ <b>BEGG · DOWNLOAD FAILED</b>\n\n📄 <b>" + title + "</b>" +
@@ -586,6 +613,12 @@ async function runBatch(ctx, maxItems, destination = null) {
         sourceUrl: state.sourceUrl || state.pageUrl || "https://xfeed.com/",
         queryText: state.query,
         mode: "manual",
+        chatId,
+        destination,
+        pagesScanned: collection.pagesScanned,
+        reportedTotal: collection.reportedTotal,
+        skippedDuplicates,
+        metadata: { collectionQuery: state.query, collectionMode: state.mode, sourcePageUrl: state.pageUrl },
         videos: selectedVideos
       });
       await store.updateBatch(batchId, "running");
@@ -596,13 +629,14 @@ async function runBatch(ctx, maxItems, destination = null) {
       const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
       let file;
       try {
-        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading", null, { stage: "download", startedAt: new Date().toISOString(), destination, requestedVideo: video });
         await ctx.api.editMessageText(chatId, status.message_id,
           "⬇️ <b>BEGG · BATCH DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
           "</b>\n📄 <b>" + title + "</b>\n\nPreparing download…",
           { parse_mode: "HTML" }).catch(() => {});
         const details = await state.provider.getVideo(video);
         details.sourceKey = state.sourceKey;
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading", null, { resolvedDetails: details, downloadEngine: details.downloadStrategy || "yt-dlp / HTTP fallback" });
         let lastDownloadUpdate = 0;
         const downloadStarted = Date.now();
         file = await downloadVideo(details, storage, async progress => {
@@ -617,7 +651,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             detail: "Source: " + state.sourceKey + " · Sequential batch processing"
           }), { parse_mode: "HTML" }).catch(() => {});
         });
-        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading");
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
         let lastUploadUpdate = 0, lastBytes = 0, lastAt = Date.now();
         const uploadStarted = Date.now();
         let lastUploadBytes = 0, lastUploadAt = uploadStarted;
@@ -642,7 +676,11 @@ async function runBatch(ctx, maxItems, destination = null) {
         if (!delivery.failures.length) unlinkSync(file.path);
         if (delivery.failures.length) failed++;
         completed++;
-        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, delivery.failures.length ? "failed" : "completed", delivery.failures.map(error => error.message).join(" | "));
+        if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, delivery.failures.length ? "failed" : "completed",
+          delivery.failures.map(error => error.message).join(" | "),
+          { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata },
+            destination, delivery: { successes: delivery.successes.map(item => ({ destination: item.destination, target: item.target, url: item.url, chatFallback: item.chatFallback })),
+              failures: delivery.failures.map(error => error.message) }, finishedAt: new Date().toISOString() });
         await ctx.api.editMessageText(chatId, status.message_id,
           "✅ <b>BEGG · BATCH PROGRESS</b>\n\n📄 <b>" + title + "</b>\n" +
           "🎞 Video: <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n" +
@@ -671,6 +709,7 @@ async function runBatch(ctx, maxItems, destination = null) {
       (databaseReady ? "\n💾 Batch saved in PostgreSQL." : "\n⚠️ PostgreSQL is not configured; batch history is not persistent."),
       { parse_mode: "HTML" });
   } catch (error) {
+    if (batchId) await store.updateBatch(batchId, "failed").catch(() => {});
     console.error("[BEGG] Batch failed:", error);
     await ctx.api.editMessageText(chatId, status.message_id,
       "❌ <b>BEGG · BATCH FAILED</b>\n\n<code>" + escapeHtml(String(error.message).slice(0, 500)) + "</code>",
@@ -939,6 +978,12 @@ bot.callbackQuery(/^download:\d+$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const index = Number(ctx.callbackQuery.data.split(":")[1]);
   await startDownload(ctx, index);
+});
+bot.use(async (ctx, next) => {
+  if (databaseReady && ctx.from) {
+    await store.upsertUser(ctx.from).catch(error => console.warn("[BEGG] User profile persistence failed:", error.message));
+  }
+  await next();
 });
 bot.catch(error => console.error("Telegram update error:", error));
 process.once("SIGINT", () => { uploader.stop(); bot.stop(); store.close().catch(() => {}); });

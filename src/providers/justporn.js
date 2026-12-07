@@ -138,8 +138,15 @@ export class JustPornProvider {
 
   async getCollection(kind, url, page = 1, limit = 50) {
     const type = kind === "models" ? "models" : "categories";
-    const base = absolute(url);
-    if (!base.startsWith(BASE + type + "/")) throw new Error("Invalid JustPorn " + type + " URL.");
+    let parsed;
+    try { parsed = new URL(String(url || "")); } catch { throw new Error("Invalid JustPorn " + type + " URL."); }
+    const host = parsed.hostname.toLowerCase().replace(/^www\\./, "");
+    const pathname = parsed.pathname.replace(/\\/{2,}/g, "/");
+    if (host !== "justporn.com" || !pathname.startsWith("/" + type + "/")) {
+      throw new Error("Invalid JustPorn " + type + " URL. Open a JustPorn " + type + " page and send its full URL.");
+    }
+    // Canonicalize both www and non-www links before pagination.
+    const base = "https://www.justporn.com" + pathname.replace(/\\/$/, "") + "/";
     const pageNo = Math.max(1, Number(page) || 1);
     const target = pageNo === 1 ? base : (base.endsWith("/") ? base.slice(0, -1) : base) + "/" + pageNo + "/";
     const response = await http.get(target);
@@ -175,6 +182,8 @@ export class JustPornProvider {
     const target = video.url || absolute(`/video/${encodeURIComponent(video.id)}/`);
     const response = await http.get(target), html = String(response.data), $ = cheerio.load(html);
     const jsonLd = parseJsonLd(html), flash = extractFlashvars(html);
+    // Some JustPorn media CDNs require the session cookies issued by the video page.
+    const pageCookies = (response.headers["set-cookie"] || []).map(value => String(value).split(";")[0]).filter(Boolean).join("; ");
     const title = jsonLd.name || flash.video_title || $("title").first().text().trim() || video.title;
     const thumbnail = jsonLd.thumbnailUrl || flash.preview_url || $('meta[property="og:image"]').attr("content") || $('meta[name="twitter:image"]').attr("content") || $("video").attr("poster") || video.thumbnail;
     const qualities = [
@@ -189,6 +198,7 @@ export class JustPornProvider {
       thumbnail: absolute(thumbnail), directUrl: qualities[0]?.url || absolute(jsonLd.contentUrl), hlsUrl: "",
       // The signed MP4 is hosted by JustPorn's player; use its page as the HTTP Referer.
       referer: target, downloadStrategy: "aria2",
+      httpHeaders: pageCookies ? { Cookie: pageCookies } : {},
       qualities, width: Number(flash.player_width) || undefined, height: Number(flash.player_height) || undefined,
       tags: String(flash.video_tags || "").split(",").map(x => x.trim()).filter(Boolean),
       models: String(flash.video_models || "").split(",").map(x => x.trim()).filter(Boolean),

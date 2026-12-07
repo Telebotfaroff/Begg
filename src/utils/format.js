@@ -30,7 +30,7 @@ export function escapeHtml(value) {
 }
 
 export function buildVideoCaption(details = {}, file = {}) {
-  const title = String(details.title || file.filename || "Untitled video").replace(/\\s+/g, " ").trim();
+  const title = String(details.title || file.filename || "Untitled video").replace(/\s+/g, " ").trim();
   const source = String(details.sourceKey || "").replace(/^./, value => value.toUpperCase());
   const duration = details.duration || (details.durationSeconds ? formatDuration(details.durationSeconds) : "");
   const width = Number(details.width || file.metadata?.width || 0);
@@ -46,7 +46,7 @@ export function buildVideoCaption(details = {}, file = {}) {
     "",
     "⚡ Uploaded with BEGG"
   ].filter(Boolean);
-  return lines.join("\\n").slice(0, 1000);
+  return lines.join("\n").slice(0, 1000);
 }
 
 export function progressMessage({

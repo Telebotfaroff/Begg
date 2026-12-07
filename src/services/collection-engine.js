@@ -69,6 +69,7 @@ export async function collectPageResults(provider, pageUrl, {
     }
     await onPage({ page, added, collected: videos.length, reportedTotal });
     if (!added || !(result.videos || []).length) break;
+    if (result.hasNext === false) break;
     if (reportedTotal !== null && videos.length >= reportedTotal) break;
     if (reportedTotal !== null && pagesScanned * size >= reportedTotal) break;
   }

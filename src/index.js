@@ -418,7 +418,7 @@ async function runSearch(ctx, query) {
       }
       details.relatedCount = relatedVideos.length;
       result = { query: relatedTerm || details.title, videos: [details, ...relatedVideos], total: relatedVideos.length + 1, sourceUrl: query };
-    } else if (isPageUrl && selected.key === "justporn" && /^\\/models\\/[^/]+\\/?$/i.test(new URL(query).pathname)) {
+    } else if (isPageUrl && selected.key === "justporn" && /^\/models\/[^/]+\/?$/i.test(new URL(query).pathname)) {
       result = await collectPageResults(selected.provider, query, {
         maxItems: 1000,
         pageSize: 50,
@@ -443,7 +443,7 @@ async function runSearch(ctx, query) {
     }
     sessions.set(ctx.chat.id, {
       query: result.query || searchQuery,
-      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\\/models\\/[^/]+\\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
+      mode: videoPageUrl ? "video" : (isPageUrl && selected.key === "justporn" && /^\/models\/[^/]+\/?$/i.test(new URL(query).pathname)) ? "model-collection" : isPageUrl ? "page" : "search",
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       pagesScanned: result.pagesScanned || 1,
       total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
@@ -962,7 +962,7 @@ bot.on("message:text", async ctx => {
       return ctx.reply("Custom batch cancelled.");
     }
     const count = Number(value);
-    if (!/^\\d+$/.test(value) || !Number.isSafeInteger(count) || count < 1 || count > pendingBatch.max) {
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(count) || count < 1 || count > pendingBatch.max) {
       return ctx.reply("Send a whole number between 1 and " + pendingBatch.max + ", or /cancel.");
     }
     pendingBatchSize.delete(ctx.chat.id);
@@ -1062,7 +1062,7 @@ bot.callbackQuery(/^batch:custom$/, async ctx => {
   await ctx.answerCallbackQuery();
   await ctx.reply("✏️ Send how many videos to queue (1–" + max + "). Send /cancel to stop.");
 });
-bot.callbackQuery(/^batch:run:(\\d{1,4})$/, async ctx => {
+bot.callbackQuery(/^batch:run:(\d{1,4})$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   const count = Number(ctx.callbackQuery.data.split(":")[2]);
   const state = sessions.get(ctx.chat.id);

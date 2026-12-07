@@ -44,7 +44,6 @@ export function buildVideoCaption(details = {}, file = {}) {
   ].filter(Boolean);
   return lines.join("\n").slice(0, 1000);
 }
-}
 
 export function progressMessage({
   phase, filename, current = 0, total = 0, totalEstimated = false,

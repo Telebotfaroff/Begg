@@ -217,6 +217,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
       }
 
       if (useAria2) {
+        console.info("[BEGG] Direct CDN supports byte ranges; using parallel aria2 connections.");
         try {
           await runAria2(video.directUrl, outputPath, directory, filename, maxBytes, onProgress, video, signal);
         } catch (ariaError) {
@@ -229,6 +230,7 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
           }
         }
       } else {
+        console.warn("[BEGG] Direct CDN did not confirm byte-range support; using one HTTP stream. Speed depends on the CDN single-stream response.");
         await downloadAxiosStream(video, outputPath, maxBytes, onProgress, signal);
       }
     } else if (video.hlsUrl) {

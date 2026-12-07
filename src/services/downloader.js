@@ -141,6 +141,27 @@ async function downloadAxiosStream(video, outputPath, maxBytes, onProgress, sign
     }
   });
   const length = Number(response.headers["content-length"] || 0);
+  const contentType = String(response.headers["content-type"] || "").toLowerCase();
+  if (video.sourceKey === "justporn") {
+    console.info("[BEGG] JustPorn stream response:", JSON.stringify({
+      status: response.status,
+      contentType: contentType || "unknown",
+      contentLength: length || null,
+      finalHost: (() => { try { return new URL(response.request?.res?.responseUrl || video.directUrl).host; } catch { return "unknown"; } })()
+    }));
+    if (response.status !== 200 && response.status !== 206) {
+      response.data.destroy();
+      throw new Error("JustPorn media endpoint returned HTTP " + response.status + ".");
+    }
+    if (!/(video\\/|application\\/octet-stream)/i.test(contentType)) {
+      response.data.destroy();
+      throw new Error("JustPorn returned " + (contentType || "an unknown content type") + " instead of an MP4. The signed download link may have expired.");
+    }
+    if (length > 0 && length < 1024 * 1024 && Number(video.durationSeconds) > 30) {
+      response.data.destroy();
+      throw new Error("JustPorn returned a " + length + "-byte preview/placeholder, not the full video.");
+    }
+  }
   if (length && length > maxBytes) {
     response.data.destroy();
     throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -205,6 +226,14 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         const contentType = String(probe.headers["content-type"] || "").toLowerCase();
         const rangeMatch = contentRange.match(/^bytes\s+0-0\/(\d+)$/i);
         const total = Number(rangeMatch?.[1] || 0);
+        if (video.sourceKey === "justporn") {
+          console.info("[BEGG] JustPorn range probe:", JSON.stringify({
+            status: probe.status,
+            contentType: contentType || "unknown",
+            contentRange: contentRange || null,
+            totalBytes: total || Number(probe.headers["content-length"] || 0) || null
+          }));
+        }
         if (probe.status === 206 && rangeMatch && total > 0) {
           if (total > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
           if (video.sourceKey === "justporn" && !/(video\/|octet-stream)/i.test(contentType)) {
@@ -219,7 +248,8 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         }
       } catch (error) {
         if (signal?.aborted) throw abortError();
-        if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned")) throw error;
+        if (error.message.includes("MAX_DOWNLOAD_MB") || error.message.startsWith("Source returned") ||
+            (video.sourceKey === "justporn" && error.message.startsWith("JustPorn"))) throw error;
         useAria2 = false;
       } finally {
         probe?.data?.destroy();

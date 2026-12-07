@@ -77,7 +77,10 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video
       "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: " + (video.referer || "https://xfeed.com/") + "\\r\\n",
       "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-fs", String(maxBytes), outputPath
     ], { stdio: ["ignore", "pipe", "pipe"] });
-    if (signal?.aborted) { child.kill("SIGTERM"); return reject(abortError()); }\n    const abort = () => child.kill("SIGTERM");\n    signal?.addEventListener("abort", abort, { once: true });\n    let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
+    if (signal?.aborted) { child.kill("SIGTERM"); return reject(abortError()); }
+    const abort = () => child.kill("SIGTERM");
+    signal?.addEventListener("abort", abort, { once: true });
+    let stderr = "", buffer = "", currentBytes = 0, lastBytes = 0, lastAt = Date.now();
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => {
       buffer += chunk;
@@ -167,7 +170,8 @@ async function fallbackDownloadVideo(video, directory = process.env.DOWNLOAD_DIR
         const head = await axios.head(video.directUrl, {
           timeout: 20000,
           headers: requestHeaders,
-          validateStatus: status => status >= 200 && status < 500,\n          signal
+          validateStatus: status => status >= 200 && status < 500,
+          signal
         });
         const length = Number(head.headers["content-length"] || 0);
         if (length && length > maxBytes) throw new Error("Video exceeds MAX_DOWNLOAD_MB.");
@@ -257,7 +261,10 @@ function runYtDlp(video, outputBase, maxBytes, onProgress, signal) {
       "--progress-template", "download:%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];
-    if (signal?.aborted) return reject(abortError());\n    const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });\n    const abort = () => child.kill("SIGTERM");\n    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) return reject(abortError());
+    const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const abort = () => child.kill("SIGTERM");
+    signal?.addEventListener("abort", abort, { once: true });
     let stdout = "", stderr = "", stdoutBuffer = "", stderrBuffer = "", lastProgressKey = "";
     const consumeProgress = rawLine => {
       const line = String(rawLine).trim();

@@ -15,7 +15,7 @@ export async function collectSearchResults(provider, query, {
   for (let page = 1; page <= pageLimit && videos.length < wanted; page++) {
     const result = await provider.search(query, page, size);
     pagesScanned = page;
-    if (Number.isFinite(Number(result.total)) && Number(result.total) >= 0) {
+    if (result.total !== null && result.total !== undefined && result.total !== "" && Number.isFinite(Number(result.total)) && Number(result.total) >= 0) {
       reportedTotal = Number(result.total);
     }
     let added = 0;
@@ -57,7 +57,7 @@ export async function collectPageResults(provider, pageUrl, {
   for (let page = 1; page <= pageLimit && videos.length < wanted; page++) {
     const result = await provider.collectPage(pageUrl, page, size);
     pagesScanned = page;
-    if (Number.isFinite(Number(result.total)) && Number(result.total) >= 0) reportedTotal = Number(result.total);
+    if (result.total !== null && result.total !== undefined && result.total !== "" && Number.isFinite(Number(result.total)) && Number(result.total) >= 0) reportedTotal = Number(result.total);
     let added = 0;
     for (const video of result.videos || []) {
       const key = String(video.id || video.url || "");

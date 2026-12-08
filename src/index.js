@@ -742,15 +742,36 @@ async function runBatch(ctx, maxItems, destination = null) {
       const now = Date.now();
       if (!force && now - lastBatchStatusEdit < 4000) return batchStatusEditQueue;
       lastBatchStatusEdit = now;
-      const activeText = [...activeBatchItems.values()].slice(0, 3)
-        .map(item => "• <b>" + item.index + "/" + selectedVideos.length + "</b> " + escapeHtml(item.title) + " — " + item.stage)
-        .join("\\n");
-      const message = "⚙️ <b>BEGG · BATCH CONTROL</b>\\n\\n📥 Download workers: <b>3</b>" +
-        "\\n☁️ FileNext upload workers: <b>" + fileNextUploadConcurrency + "</b>" +
-        "\\n\\n🎞 Selected: <b>" + selectedVideos.length + "</b>" +
-        "\\n✅ Finished: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed + "</b>" +
-        "\\n⏳ Waiting / active: <b>" + (selectedVideos.length - completed - failed) + "</b>" +
-        (activeText ? "\\n\\n<b>Active tasks</b>\\n" + activeText : "");
+      const items = [...activeBatchItems.values()];
+      const downloading = items.filter(item =>
+        ["Preparing", "Resolving source", "Downloading"].includes(item.stage)
+      ).length;
+      const uploading = items.filter(item =>
+        Object.values(item.uploadTargets || {}).includes("Uploading")
+      ).length;
+      const fileNextActive = items.filter(item => item.uploadTargets?.FileNext === "Uploading").length;
+      const telegramActive = items.filter(item => item.uploadTargets?.Telegram === "Uploading").length;
+      const queued = Math.max(0, selectedVideos.length - completed - failed - downloading - uploading);
+      const activeText = items.slice(0, 5).map(item => {
+        const targets = Object.entries(item.uploadTargets || {})
+          .filter(([, state]) => state === "Uploading" || state === "Preparing")
+          .map(([name, state]) => (state === "Uploading" ? "⬆️ " : "⏳ ") + name);
+        const stage = targets.length ? targets.join(" + ") : item.stage;
+        return "• <b>#" + item.index + "</b> " + escapeHtml(item.title) + " — " + stage;
+      }).join("\\n");
+      const message = "⚙️ <b>BEGG · BATCH CONTROL</b>\\n" +
+        "━━━━━━━━━━━━━━━━━━━━\\n\\n" +
+        "🎞 Total: <b>" + selectedVideos.length + "</b>\\n" +
+        "✅ Completed: <b>" + completed + "</b>\\n" +
+        "❌ Failed: <b>" + failed + "</b>\\n" +
+        "📥 Downloading: <b>" + downloading + "</b>\\n" +
+        "☁️ Uploading: <b>" + uploading + "</b>\\n" +
+        "⏳ Queued: <b>" + queued + "</b>\\n\\n" +
+        "━━━━━━━━━━━━━━━━━━━━\\n" +
+        "⚙️ Download workers: <b>" + downloading + "/3</b>\\n" +
+        "☁️ FileNext workers: <b>" + fileNextActive + "/" + fileNextUploadConcurrency + "</b>\\n" +
+        "📨 Telegram workers: <b>" + telegramActive + "/1</b>" +
+        (activeText ? "\\n\\n<b>ACTIVE TASKS</b>\\n" + activeText : "");
       batchStatusEditQueue = batchStatusEditQueue
         .then(() => ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }))
         .catch(error => console.warn("[BEGG] Batch status update failed:", error.message));
@@ -797,7 +818,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             }), { parse_mode: "HTML" }).catch(() => {});
           });
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
-          activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Waiting for upload" });
+          activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Waiting for upload", uploadTargets: {} });
           await refreshBatchStatus();
           const uploadStarted = Date.now();
           const uploadProgressByTarget = new Map();
@@ -813,7 +834,13 @@ async function runBatch(ctx, maxItems, destination = null) {
               if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
               const speed = typeof current === "number"
                 ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
-              activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: typeof current === "number" ? "Uploading " + target : "Preparing " + target });
+              const batchItem = activeBatchItems.get(video.id) || { index: index + 1, title: rawTitle, stage: "Uploading", uploadTargets: {} };
+              batchItem.uploadTargets ||= {};
+              const targetKey = /filenext/i.test(String(target)) ? "FileNext" : "Telegram";
+              if (typeof current === "number") batchItem.uploadTargets[targetKey] = "Uploading";
+              else if (/starting/i.test(String(target))) batchItem.uploadTargets[targetKey] = "Preparing";
+              batchItem.stage = "Uploading";
+              activeBatchItems.set(video.id, batchItem);
               await refreshBatchStatus();
               const message = typeof current === "number" ? progressMessage({
                 phase: "upload", filename: file.filename, current, total,
@@ -836,7 +863,7 @@ async function runBatch(ctx, maxItems, destination = null) {
           activeBatchItems.delete(video.id);
           if (!delivery.failures.length) unlinkSync(file.path);
           if (delivery.failures.length) failed++;
-          completed++;
+          else completed++;
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, delivery.failures.length ? "failed" : "completed",
             delivery.failures.map(error => error.message).join(" | "),
             { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata },

@@ -277,7 +277,7 @@ async function postFileNextLink(target, details = {}, result = {}) {
   const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\n\n🎬 <b>" +
     escapeHtml(metadata.title) + "</b>" +
     (metadata.duration ? "\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
-    '\n\n🔗 <a href="' + escapeHtml(url) + '">Open FileNext video</a>';
+    '\n\n🔗 ' + escapeHtml(url);
   let thumb = await fetchThumbnail(metadata);
   if (!thumb && metadata.pageThumbnail && metadata.pageThumbnail !== metadata.thumbnail) {
     thumb = await fetchThumbnail({ ...metadata, thumbnail: metadata.pageThumbnail });

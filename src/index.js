@@ -274,7 +274,7 @@ async function postFileNextLink(target, details = {}, result = {}) {
   const url = String(result.share_url || result.url || "");
   if (!url) throw new Error("FileNext did not return a share URL.");
   const metadata = await resolveFileNextPostMetadata(details, result);
-  const caption = "☁️ <b>BEGG · FILENEXT VIDEO</b>\n\n🎬 <b>" +
+  const caption = "☁️ <b><a href="https://t.me/lokidevx">DEVX</a> · FILENEXT VIDEO</b>\n\n🎬 <b>" +
     escapeHtml(metadata.title) + "</b>" +
     (metadata.duration ? "\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
     '\n\n🔗 ' + escapeHtml(url);

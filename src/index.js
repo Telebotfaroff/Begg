@@ -761,9 +761,9 @@ async function runBatch(ctx, maxItems, destination = null) {
         const index = nextIndex++;
         if (index >= selectedVideos.length) return;
         const video = selectedVideos[index];
-        const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
-        const title = String(video.title || "Untitled video").slice(0, 120);
-        activeBatchItems.set(video.id, { index: index + 1, title, stage: "Preparing" });
+        const rawTitle = String(video.title || "Untitled video").slice(0, 120);
+        const title = escapeHtml(rawTitle);
+        activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Preparing" });
         await refreshBatchStatus();
         const itemStatus = null;
         let file = null;
@@ -773,7 +773,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
             "</b>\n📄 <b>" + title + "</b>\n\nResolving source and checking media streams…",
             { parse_mode: "HTML" }).catch(() => {});
-          activeBatchItems.set(video.id, { index: index + 1, title, stage: "Resolving source" });
+          activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Resolving source" });
           await refreshBatchStatus();
           const details = await state.provider.getVideo(video);
           details.sourceKey = state.sourceKey;
@@ -785,7 +785,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             const now = Date.now();
             if (now - lastDownloadUpdate < 4000) return;
             lastDownloadUpdate = now;
-            activeBatchItems.set(video.id, { index: index + 1, title, stage: "Downloading" });
+            activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Downloading" });
             await refreshBatchStatus();
             await safeBatchEdit(chatId, itemStatus?.message_id, progressMessage({
               phase: "download", filename: String(details.title || video.title).slice(0, 100),
@@ -797,7 +797,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             }), { parse_mode: "HTML" }).catch(() => {});
           });
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
-          activeBatchItems.set(video.id, { index: index + 1, title, stage: "Waiting for upload" });
+          activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Waiting for upload" });
           await refreshBatchStatus();
           const uploadStarted = Date.now();
           const uploadProgressByTarget = new Map();
@@ -813,7 +813,7 @@ async function runBatch(ctx, maxItems, destination = null) {
               if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
               const speed = typeof current === "number"
                 ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
-              activeBatchItems.set(video.id, { index: index + 1, title, stage: typeof current === "number" ? "Uploading " + target : "Preparing " + target });
+              activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: typeof current === "number" ? "Uploading " + target : "Preparing " + target });
               await refreshBatchStatus();
               const message = typeof current === "number" ? progressMessage({
                 phase: "upload", filename: file.filename, current, total,

@@ -274,9 +274,11 @@ async function postFileNextLink(target, details = {}, result = {}) {
   const url = String(result.share_url || result.url || "");
   if (!url) throw new Error("FileNext did not return a share URL.");
   const metadata = await resolveFileNextPostMetadata(details, result);
-  const caption = "☁️ <b><a href="https://t.me/lokidevx">DEVX</a> · FILENEXT VIDEO</b>\n\n🎬 <b>" +
+  const modelSlug = String(details.modelSlug || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  const caption = "☁️ <b><a href=\"https://t.me/lokidevx\">DEVX</a> · FILENEXT VIDEO</b>\n\n🎬 <b>" +
     escapeHtml(metadata.title) + "</b>" +
     (metadata.duration ? "\n⏱ " + escapeHtml(String(metadata.duration)) : "") +
+    (modelSlug ? "\n#" + escapeHtml(modelSlug) : "") +
     '\n\n🔗 ' + escapeHtml(url);
   let thumb = await fetchThumbnail(metadata);
   if (!thumb && metadata.pageThumbnail && metadata.pageThumbnail !== metadata.thumbnail) {
@@ -459,6 +461,8 @@ async function runSearch(ctx, query) {
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       pagesScanned: result.pagesScanned || 1,
       total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,
+      modelSlug: isPageUrl && selected.key === "justporn" && /^\/models\/[^/]+\/?$/i.test(new URL(query).pathname)
+        ? new URL(query).pathname.split("/").filter(Boolean).at(-1).toLowerCase() : "",
       provider: selected.provider, sourceKey: selected.key
     });
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
@@ -504,6 +508,7 @@ async function startDownload(ctx, index, destination = null) {
       { parse_mode: "HTML", reply_markup: cancelKeyboard });
     const details = await provider.getVideo(video);
     details.sourceKey = sourceKey;
+    details.modelSlug = session.modelSlug || "";
     if (persistentJobId) await store.updateJobRecord(persistentJobId, {
       metadata: { resolvedDetails: details },
       downloadEngine: details.downloadStrategy || "yt-dlp / HTTP fallback"
@@ -728,6 +733,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             { parse_mode: "HTML" }).catch(() => {});
           const details = await state.provider.getVideo(video);
           details.sourceKey = state.sourceKey;
+          details.modelSlug = state.modelSlug || "";
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading", null, { resolvedDetails: details, downloadEngine: details.downloadStrategy || "yt-dlp / HTTP fallback" });
           let lastDownloadUpdate = 0;
           const downloadStarted = Date.now();

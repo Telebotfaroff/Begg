@@ -562,7 +562,7 @@ async function startDownload(ctx, index, destination = null) {
           const sections = [...uploadProgressByTarget.entries()].map(([target, state]) => {
             const heading = target === "FileNext" ? "☁️ <b>FileNext</b>" : "📨 <b>Telegram</b>";
             if (typeof state.current !== "number" || !state.total) {
-              return heading + "\\n⏳ " + escapeHtml(state.status || "Preparing upload…");
+              return heading + "\n⏳ " + escapeHtml(state.status || "Preparing upload…");
             }
             const ratio = Math.max(0, Math.min(1, state.current / state.total));
             const percent = Math.round(ratio * 100);
@@ -570,12 +570,12 @@ async function startDownload(ctx, index, destination = null) {
             const bar = "▰".repeat(filled) + "▱".repeat(10 - filled);
             const speed = state.speed > 0 ? " · ⚡ " + formatBytes(state.speed) + "/s" : "";
             const eta = Number.isFinite(state.eta) ? " · ETA " + formatDuration(state.eta) : "";
-            return heading + "\\n" + bar + " <b>" + percent + "%</b>" +
-              "\\n📦 " + formatBytes(state.current) + " / " + formatBytes(state.total) + speed + eta;
+            return heading + "\n" + bar + " <b>" + percent + "%</b>" +
+              "\n📦 " + formatBytes(state.current) + " / " + formatBytes(state.total) + speed + eta;
           });
-          const message = "⬆️ <b>BEGG · UPLOAD CENTER</b>\\n\\n📄 <b>" + escapeHtml(file.filename) +
-            "</b>\\n\\n" + sections.join("\\n\\n") +
-            "\\n\\n⚙️ Uploads are running independently.";
+          const message = "⬆️ <b>BEGG · UPLOAD CENTER</b>\n\n📄 <b>" + escapeHtml(file.filename) +
+            "</b>\n\n" + sections.join("\n\n") +
+            "\n\n⚙️ Uploads are running independently.";
           notificationEditChain = notificationEditChain.then(() =>
             ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" })
               .catch(error => console.warn("[BEGG] Combined upload notification update failed:", error.message))

@@ -653,6 +653,24 @@ async function startDownload(ctx, index, destination = null) {
 }
 
 
+async function safeBatchReply(ctx, text, options = {}) {
+  try {
+    return await ctx.reply(text, options);
+  } catch (error) {
+    console.warn("[BEGG] Batch notification send failed; continuing without per-video status message:", error.message);
+    return null;
+  }
+}
+
+async function safeBatchEdit(chatId, messageId, text, options = {}) {
+  if (!messageId) return;
+  try {
+    return await bot.api.editMessageText(chatId, messageId, text, options);
+  } catch (error) {
+    console.warn("[BEGG] Batch notification edit failed; continuing:", error.message);
+  }
+}
+
 async function runBatch(ctx, maxItems, destination = null) {
   const chatId = ctx.chat.id;
   destination = destination || await destinationFor(ctx.from.id);
@@ -719,7 +737,7 @@ async function runBatch(ctx, maxItems, destination = null) {
         if (index >= selectedVideos.length) return;
         const video = selectedVideos[index];
         const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
-        const itemStatus = await ctx.reply(
+        const itemStatus = await safeBatchReply(ctx, 
           "🟡 <b>BEGG · VIDEO QUEUED</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
           "</b>\n📄 <b>" + title + "</b>\n\n⏳ Waiting for a download worker…",
           { parse_mode: "HTML" }
@@ -727,7 +745,7 @@ async function runBatch(ctx, maxItems, destination = null) {
         let file = null;
         try {
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading", null, { stage: "download", startedAt: new Date().toISOString(), destination, requestedVideo: video });
-          await ctx.api.editMessageText(chatId, itemStatus.message_id,
+          await safeBatchEdit(chatId, itemStatus?.message_id,
             "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
             "</b>\n📄 <b>" + title + "</b>\n\nResolving source and checking media streams…",
             { parse_mode: "HTML" }).catch(() => {});
@@ -741,7 +759,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             const now = Date.now();
             if (now - lastDownloadUpdate < 4000) return;
             lastDownloadUpdate = now;
-            await ctx.api.editMessageText(chatId, itemStatus.message_id, progressMessage({
+            await safeBatchEdit(chatId, itemStatus?.message_id, progressMessage({
               phase: "download", filename: String(details.title || video.title).slice(0, 100),
               current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated,
               speed: progress.speed || 0, eta: progress.eta,
@@ -753,7 +771,7 @@ async function runBatch(ctx, maxItems, destination = null) {
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
           const uploadStarted = Date.now();
           const uploadProgressByTarget = new Map();
-          await ctx.api.editMessageText(chatId, itemStatus.message_id,
+          await safeBatchEdit(chatId, itemStatus?.message_id,
             "✅ <b>DOWNLOAD COMPLETE</b>\n\n📄 <b>" + escapeHtml(file.filename) +
             "</b>\n📦 " + formatBytes(file.size) + "\n\n⏳ Waiting for an upload slot…",
             { parse_mode: "HTML" }).catch(() => {});
@@ -772,7 +790,7 @@ async function runBatch(ctx, maxItems, destination = null) {
                 status: "Video " + (index + 1) + "/" + selectedVideos.length + " · " + target,
                 detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
               }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n" + escapeHtml(file.filename) + "\n\n⏳ Preparing upload…";
-              await ctx.api.editMessageText(chatId, itemStatus.message_id, message, { parse_mode: "HTML" }).catch(error => {
+              await safeBatchEdit(chatId, itemStatus?.message_id, message, { parse_mode: "HTML" }).catch(error => {
                 console.warn("[BEGG] Batch upload notification update failed:", error.message);
               });
               if (typeof current === "number") {
@@ -796,7 +814,7 @@ async function runBatch(ctx, maxItems, destination = null) {
             ? "\n\n⚠️ Upload issue: " + escapeHtml(delivery.failures.map(error => error.message).join(" | ").slice(0, 350)) +
               "\n💾 File retained: <code>" + escapeHtml(file.path) + "</code>"
             : "\n\n🧹 Temporary file removed";
-          await ctx.api.editMessageText(chatId, itemStatus.message_id,
+          await safeBatchEdit(chatId, itemStatus?.message_id,
             (delivery.failures.length ? "⚠️" : "🎉") + " <b>BEGG · VIDEO " + (delivery.failures.length ? "PARTIAL" : "COMPLETE") +
             "</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length + "</b>\n📄 <b>" +
             escapeHtml(file.filename) + "</b>\n📦 " + formatBytes(file.size) +
@@ -810,7 +828,7 @@ async function runBatch(ctx, maxItems, destination = null) {
           }
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "failed", error.message).catch(() => {});
           console.error("[BEGG] Batch item failed:", video.id, error);
-          await ctx.api.editMessageText(chatId, itemStatus.message_id,
+          await safeBatchEdit(chatId, itemStatus?.message_id,
             "❌ <b>BEGG · VIDEO FAILED</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
             "</b>\n📄 <b>" + title + "</b>\n\n<code>" + escapeHtml(String(error.message).slice(0, 350)) +
             "</code>", { parse_mode: "HTML" }).catch(() => {});

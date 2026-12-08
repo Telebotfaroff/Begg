@@ -7,6 +7,8 @@ import traceback
 import urllib.request
 from wzgram import Client
 
+RECONNECT_DELAYS = (2, 4, 8, 16, 30)
+
 def log(message):
     print("[WZGram] " + str(message), file=sys.stderr, flush=True)
 
@@ -40,9 +42,51 @@ def prepare_thumbnail(url):
     except Exception as exc:
         log("Thumbnail preparation skipped: " + str(exc))
         if temp_path:
-            try: os.unlink(temp_path)
-            except OSError: pass
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
         return None, None
+
+def is_connection_error(exc):
+    message = str(exc).lower()
+    markers = (
+        "connection", "timed out", "timeout", "server", "transport",
+        "network", "socket", "disconnected", "session"
+    )
+    return isinstance(exc, (ConnectionError, TimeoutError, OSError)) or any(
+        marker in message for marker in markers
+    )
+
+async def reconnect_client(app, reason="connection lost"):
+    log("MTProto reconnect requested (" + str(reason)[:180] + ").")
+    last_error = None
+    for attempt, delay in enumerate(RECONNECT_DELAYS, start=1):
+        try:
+            try:
+                await asyncio.wait_for(app.stop(), timeout=20)
+            except Exception:
+                # stop() can report that the client is already disconnected.
+                pass
+            if delay:
+                log("Reconnect attempt " + str(attempt) + "/" + str(len(RECONNECT_DELAYS)) +
+                    " in " + str(delay) + "s.")
+                await asyncio.sleep(delay)
+            await asyncio.wait_for(app.start(), timeout=90)
+            if getattr(app, "is_connected", False):
+                log("WZGram MTProto connection restored.")
+                return
+            raise ConnectionError("WZGram start returned without an active connection.")
+        except Exception as exc:
+            last_error = exc
+            log("Reconnect attempt " + str(attempt) + " failed: " + str(exc)[:220])
+    raise RuntimeError("WZGram could not restore the MTProto connection after " +
+                       str(len(RECONNECT_DELAYS)) + " attempts: " + str(last_error))
+
+async def ensure_connected(app):
+    if getattr(app, "is_connected", False):
+        return
+    await reconnect_client(app, "client was disconnected before the next queued upload")
 
 async def main():
     log("Worker process launched.")
@@ -51,10 +95,12 @@ async def main():
     missing = [key for key in required if not os.environ.get(key)]
     if missing:
         raise RuntimeError("Missing environment variables: " + ", ".join(missing))
-    # Conservative defaults for bot-account big-file uploads to reduce FloodWaits.
+    # One MTProto client and one sequential job loop. Keep the upload rate conservative.
     os.environ.setdefault("WZGRAM_UPLOAD_POOL_BOT", "1")
     os.environ.setdefault("WZGRAM_UPLOAD_RATE_BOT", "6")
-    log("Upload tuning: bot pool=" + os.environ["WZGRAM_UPLOAD_POOL_BOT"] + ", rate=" + os.environ["WZGRAM_UPLOAD_RATE_BOT"])
+    log("Upload tuning: bot pool=" + os.environ["WZGRAM_UPLOAD_POOL_BOT"] +
+        ", rate=" + os.environ["WZGRAM_UPLOAD_RATE_BOT"])
+    log("MTProto upload concurrency: 1 (queued)")
     log("Import successful; creating WZGram client.")
     app = Client(
         os.environ.get("WZGRAM_SESSION_NAME", "begg_wzgram"),
@@ -75,6 +121,7 @@ async def main():
             job_id = str(job["jobId"])
             thumb_path = None
             try:
+                await ensure_connected(app)
                 log("Starting upload job " + job_id)
                 thumb, thumb_path = prepare_thumbnail(job.get("thumbnail"))
                 sent = await app.send_video(
@@ -91,13 +138,27 @@ async def main():
             except Exception as exc:
                 log("Upload job failed: " + str(exc))
                 emit("failure", job_id=job_id, error=str(exc))
+                # Do not blindly resend an interrupted video: Telegram may already
+                # have accepted it. Reconnect for the next queued job instead.
+                if is_connection_error(exc) or not getattr(app, "is_connected", False):
+                    try:
+                        await reconnect_client(app, str(exc))
+                    except Exception as reconnect_error:
+                        log("MTProto recovery failed; restarting the worker for the next queued job: " +
+                            str(reconnect_error))
+                        raise
             finally:
                 if thumb_path:
-                    try: os.unlink(thumb_path)
-                    except OSError: pass
+                    try:
+                        os.unlink(thumb_path)
+                    except OSError:
+                        pass
     finally:
         log("Stopping WZGram client.")
-        await app.stop()
+        try:
+            await app.stop()
+        except Exception as exc:
+            log("Client shutdown note: " + str(exc))
 
 if __name__ == "__main__":
     try:

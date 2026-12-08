@@ -8,6 +8,9 @@ export class WzgramUploader {
     this.pending = new Map();
     this.ready = false;
     this.startPromise = null;
+    // A second guard inside the uploader guarantees one MTProto send at a time,
+    // even if a future caller bypasses the application-level Telegram queue.
+    this.uploadChain = Promise.resolve();
   }
 
   start() {
@@ -25,14 +28,17 @@ export class WzgramUploader {
         if (!readyResolved) {
           const error = new Error("WZGram worker did not become ready within 90 seconds. Check the [WZGram] logs above.");
           console.error("[BEGG] " + error.message);
-          reject(error);
+          finishReject(error);
         }
       }, 90000);
       const finishReject = error => {
         if (!settled) {
           settled = true;
+          this.ready = false;
           clearTimeout(startupTimer);
+          if (this.startPromise) this.startPromise = null;
           reject(error);
+          if (!child.killed) child.kill("SIGTERM");
         }
       };
       child.stdout.setEncoding("utf8");
@@ -55,7 +61,7 @@ export class WzgramUploader {
             continue;
           }
           if (event.event === "fatal") {
-            console.error("[WZGram] Fatal startup error:", event.error);
+            console.error("[WZGram] Fatal worker error:", event.error);
             if (event.traceback) console.error(event.traceback);
             finishReject(new Error(event.error || "WZGram worker failed"));
             continue;
@@ -69,12 +75,10 @@ export class WzgramUploader {
       });
       child.stderr.setEncoding("utf8");
       child.stderr.on("data", chunk => process.stderr.write(chunk));
-      child.on("error", error => {
-        this.startPromise = null;
-        finishReject(error);
-      });
+      child.on("error", error => finishReject(error));
       child.on("exit", code => {
         this.ready = false;
+        if (this.process === child) this.process = null;
         const error = new Error("WZGram worker exited (" + code + ")");
         if (!readyResolved) finishReject(error);
         for (const task of this.pending.values()) task.reject(error);
@@ -85,14 +89,26 @@ export class WzgramUploader {
     return this.startPromise;
   }
 
-  async upload(job) {
+  upload(job) {
+    const run = this.uploadChain.then(() => this.performUpload(job));
+    this.uploadChain = run.catch(() => {});
+    return run;
+  }
+
+  async performUpload(job) {
     await this.start();
+    if (!this.ready || !this.process || !this.process.stdin.writable) {
+      throw new Error("WZGram worker is not writable; the next queued upload will reconnect it.");
+    }
     const jobId = randomUUID();
     const payload = { ...job, jobId, path: resolve(job.path) };
     return new Promise((resolveTask, rejectTask) => {
       this.pending.set(jobId, { resolve: resolveTask, reject: rejectTask, onProgress: job.onProgress });
       this.process.stdin.write(JSON.stringify(payload) + "\n", error => {
-        if (error) { this.pending.delete(jobId); rejectTask(error); }
+        if (error) {
+          this.pending.delete(jobId);
+          rejectTask(error);
+        }
       });
     });
   }

@@ -35,8 +35,10 @@ export function buildVideoCaption(details = {}, file = {}) {
   const width = Number(details.width || file.metadata?.width || 0);
   const height = Number(details.height || file.metadata?.height || 0);
   const quality = details.quality || (width && height ? width + "×" + height : "");
+  const modelSlug = String(details.modelSlug || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   const lines = [
     "🎬 " + title,
+    modelSlug ? "#" + modelSlug : "",
     "",
     "📦 " + formatBytes(file.size || 0),
     duration ? "⏱ " + duration : "",

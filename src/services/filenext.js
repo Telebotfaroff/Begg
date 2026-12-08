@@ -1,5 +1,9 @@
 import { open, stat, readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import PQueue from "p-queue";
+
+const totalPartWorkers = Math.max(4, Math.min(12, Number(process.env.FILENEXT_TOTAL_PART_WORKERS || 8)));
+const partUploadQueue = new PQueue({ concurrency: totalPartWorkers });
 
 const API = "https://openfile.one/api/v1";
 const SIMPLE_LIMIT = 25 * 1024 * 1024;
@@ -108,13 +112,15 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
       for (const part of refreshed.parts || []) urls.set(Number(part.part_number), part.url);
     }
 
-    const concurrency = Math.max(1, Math.min(8, Number(process.env.FILENEXT_PART_WORKERS || 4)));
+    // Per-file workers can be higher, but a shared queue caps total network
+    // concurrency across simultaneous FileNext uploads to avoid bandwidth collapse.
+    const concurrency = Math.max(1, Math.min(12, Number(process.env.FILENEXT_PART_WORKERS || 8)));
     let nextIndex = 0;
     let firstError = null;
-    const uploadPart = async number => {
+    const uploadPart = number => partUploadQueue.add(async () => {
       const offset = (number - 1) * partSize;
       const length = Math.min(partSize, fileInfo.size - offset);
-      const buffer = Buffer.alloc(length);
+      const buffer = Buffer.allocUnsafe(length);
       const { bytesRead } = await handle.read(buffer, 0, length, offset);
       if (bytesRead !== length) throw new Error("Could not read FileNext upload part " + number + ".");
       for (let attempt = 0; ; attempt++) {
@@ -142,7 +148,7 @@ export async function uploadFileNext(path, { name = basename(path), onProgress =
       completedParts.add(number);
       transferred += length;
       onProgress(Math.min(transferred, fileInfo.size), fileInfo.size);
-    };
+    });
     const worker = async () => {
       while (!firstError) {
         const index = nextIndex++;

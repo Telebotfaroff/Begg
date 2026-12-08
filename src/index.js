@@ -557,7 +557,7 @@ async function startDownload(ctx, index, destination = null) {
         let notificationEditChain = Promise.resolve();
         const renderCombinedUpload = async (force = false) => {
           const now = Date.now();
-          if (!force && now - lastNotificationEdit < 3000) return;
+          if (!force && now - lastNotificationEdit < 4000) return;
           lastNotificationEdit = now;
           const sections = [...uploadProgressByTarget.entries()].map(([target, state]) => {
             const heading = target === "FileNext" ? "☁️ <b>FileNext</b>" : "📨 <b>Telegram</b>";

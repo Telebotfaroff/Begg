@@ -679,11 +679,15 @@ async function runBatch(ctx, maxItems, destination = null) {
   const channels = await getChannelConfig(ctx.from.id, state.sourceKey);
   const status = await ctx.reply("🔎 <b>BEGG · COLLECTING RESULTS</b>\n\nScanning website pages and removing duplicate results…", { parse_mode: "HTML" });
   let batchId = null;
+  let lastScanStatusEdit = 0;
   try {
     const collectOptions = {
       maxItems,
       pageSize: 10,
       onPage: async info => {
+        const scanNow = Date.now();
+        if (scanNow - lastScanStatusEdit < 4000) return;
+        lastScanStatusEdit = scanNow;
         await ctx.api.editMessageText(chatId, status.message_id,
           "🔎 <b>BEGG · SCANNING RESULTS</b>\n\n📄 Pages scanned: <b>" + info.page +
           "</b>\n🎞 Videos collected: <b>" + info.collected + "</b>" +
@@ -731,17 +735,37 @@ async function runBatch(ctx, maxItems, destination = null) {
       await store.updateBatch(batchId, "running");
     }
     let completed = 0, failed = 0, nextIndex = 0;
+    const activeBatchItems = new Map();
+    let lastBatchStatusEdit = 0;
+    let batchStatusEditQueue = Promise.resolve();
+    const refreshBatchStatus = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastBatchStatusEdit < 4000) return batchStatusEditQueue;
+      lastBatchStatusEdit = now;
+      const activeText = [...activeBatchItems.values()].slice(0, 3)
+        .map(item => "• <b>" + item.index + "/" + selectedVideos.length + "</b> " + escapeHtml(item.title) + " — " + item.stage)
+        .join("\\n");
+      const message = "⚙️ <b>BEGG · BATCH CONTROL</b>\\n\\n📥 Download workers: <b>3</b>" +
+        "\\n☁️ FileNext upload workers: <b>" + fileNextUploadConcurrency + "</b>" +
+        "\\n\\n🎞 Selected: <b>" + selectedVideos.length + "</b>" +
+        "\\n✅ Finished: <b>" + completed + "</b>\\n❌ Failed: <b>" + failed + "</b>" +
+        "\\n⏳ Waiting / active: <b>" + (selectedVideos.length - completed - failed) + "</b>" +
+        (activeText ? "\\n\\n<b>Active tasks</b>\\n" + activeText : "");
+      batchStatusEditQueue = batchStatusEditQueue
+        .then(() => ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }))
+        .catch(error => console.warn("[BEGG] Batch status update failed:", error.message));
+      return batchStatusEditQueue;
+    };
     const batchWorkers = Array.from({ length: Math.min(3, selectedVideos.length) }, async () => {
       while (true) {
         const index = nextIndex++;
         if (index >= selectedVideos.length) return;
         const video = selectedVideos[index];
         const title = escapeHtml(String(video.title || "Untitled video").slice(0, 160));
-        const itemStatus = await safeBatchReply(ctx, 
-          "🟡 <b>BEGG · VIDEO QUEUED</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
-          "</b>\n📄 <b>" + title + "</b>\n\n⏳ Waiting for a download worker…",
-          { parse_mode: "HTML" }
-        );
+        const title = String(video.title || "Untitled video").slice(0, 120);
+        activeBatchItems.set(video.id, { index: index + 1, title, stage: "Preparing" });
+        await refreshBatchStatus();
+        const itemStatus = null;
         let file = null;
         try {
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "downloading", null, { stage: "download", startedAt: new Date().toISOString(), destination, requestedVideo: video });
@@ -749,6 +773,8 @@ async function runBatch(ctx, maxItems, destination = null) {
             "🔎 <b>BEGG · PREPARING DOWNLOAD</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
             "</b>\n📄 <b>" + title + "</b>\n\nResolving source and checking media streams…",
             { parse_mode: "HTML" }).catch(() => {});
+          activeBatchItems.set(video.id, { index: index + 1, title, stage: "Resolving source" });
+          await refreshBatchStatus();
           const details = await state.provider.getVideo(video);
           details.sourceKey = state.sourceKey;
           details.modelSlug = state.modelSlug || "";
@@ -759,6 +785,8 @@ async function runBatch(ctx, maxItems, destination = null) {
             const now = Date.now();
             if (now - lastDownloadUpdate < 4000) return;
             lastDownloadUpdate = now;
+            activeBatchItems.set(video.id, { index: index + 1, title, stage: "Downloading" });
+            await refreshBatchStatus();
             await safeBatchEdit(chatId, itemStatus?.message_id, progressMessage({
               phase: "download", filename: String(details.title || video.title).slice(0, 100),
               current: progress.current, total: progress.total, totalEstimated: !!progress.totalEstimated,
@@ -769,6 +797,8 @@ async function runBatch(ctx, maxItems, destination = null) {
             }), { parse_mode: "HTML" }).catch(() => {});
           });
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "uploading", null, { file: { filename: file.filename, path: file.path, size: file.size, metadata: file.metadata }, downloadedAt: new Date().toISOString() });
+          activeBatchItems.set(video.id, { index: index + 1, title, stage: "Waiting for upload" });
+          await refreshBatchStatus();
           const uploadStarted = Date.now();
           const uploadProgressByTarget = new Map();
           await safeBatchEdit(chatId, itemStatus?.message_id,
@@ -783,6 +813,8 @@ async function runBatch(ctx, maxItems, destination = null) {
               if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
               const speed = typeof current === "number"
                 ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
+              activeBatchItems.set(video.id, { index: index + 1, title, stage: typeof current === "number" ? "Uploading " + target : "Preparing " + target });
+              await refreshBatchStatus();
               const message = typeof current === "number" ? progressMessage({
                 phase: "upload", filename: file.filename, current, total,
                 speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null,
@@ -801,6 +833,7 @@ async function runBatch(ctx, maxItems, destination = null) {
               uploadProgressByTarget.set(target, progressState);
             }
           }));
+          activeBatchItems.delete(video.id);
           if (!delivery.failures.length) unlinkSync(file.path);
           if (delivery.failures.length) failed++;
           completed++;
@@ -827,22 +860,18 @@ async function runBatch(ctx, maxItems, destination = null) {
             console.warn("[BEGG] Retaining batch file after failure:", file.path);
           }
           if (batchId) await store.updateJob(batchId, state.sourceKey, video.id, "failed", error.message).catch(() => {});
+          activeBatchItems.delete(video.id);
           console.error("[BEGG] Batch item failed:", video.id, error);
           await safeBatchEdit(chatId, itemStatus?.message_id,
             "❌ <b>BEGG · VIDEO FAILED</b>\n\n🎞 Video <b>" + (index + 1) + "/" + selectedVideos.length +
             "</b>\n📄 <b>" + title + "</b>\n\n<code>" + escapeHtml(String(error.message).slice(0, 350)) +
             "</code>", { parse_mode: "HTML" }).catch(() => {});
         }
-        await ctx.api.editMessageText(chatId, status.message_id,
-          "⚙️ <b>BEGG · CONCURRENT BATCH</b>\n\n📥 Download workers: <b>3</b>" +
-          "\n☁️ FileNext upload workers: <b>" + fileNextUploadConcurrency + "</b>" +
-          "\n\n🎞 Selected: <b>" + selectedVideos.length + "</b>" +
-          "\n✅ Finished: <b>" + completed + "</b>\n❌ Failed: <b>" + failed + "</b>" +
-          "\n⏳ Waiting / active: <b>" + (selectedVideos.length - completed - failed) + "</b>",
-          { parse_mode: "HTML" }).catch(() => {});
+        await refreshBatchStatus();
       }
     });
     await Promise.all(batchWorkers);
+    await refreshBatchStatus(true);
     if (batchId) await store.updateBatch(batchId, "completed");
     await ctx.api.editMessageText(chatId, status.message_id,
       "🎉 <b>BEGG · BATCH FINISHED</b>\n\n📚 Discovered: <b>" + collection.videos.length +

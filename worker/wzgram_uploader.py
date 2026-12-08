@@ -114,7 +114,12 @@ async def main():
     log("WZGram connected; upload worker is ready.")
     emit("ready")
     try:
-        for line in sys.stdin:
+        while True:
+            # Never block the asyncio loop while waiting for the next Node.js job.
+            # Pyrogram needs that loop alive for MTProto keepalives and reconnects.
+            line = await asyncio.to_thread(sys.stdin.readline)
+            if not line:
+                break
             if not line.strip():
                 continue
             job = json.loads(line)

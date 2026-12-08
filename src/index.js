@@ -549,34 +549,59 @@ async function startDownload(ctx, index, destination = null) {
     try {
       await uploadQueue.add(async () => {
         const uploadStarted = Date.now();
+        // One shared Telegram message for every upload destination. Each uploader
+        // updates its own row; a serialized, globally throttled renderer prevents
+        // Telegram and FileNext progress callbacks from overwriting one another.
         const uploadProgressByTarget = new Map();
+        let lastNotificationEdit = 0;
+        let notificationEditChain = Promise.resolve();
+        const renderCombinedUpload = async (force = false) => {
+          const now = Date.now();
+          if (!force && now - lastNotificationEdit < 3000) return;
+          lastNotificationEdit = now;
+          const sections = [...uploadProgressByTarget.entries()].map(([target, state]) => {
+            const heading = target === "FileNext" ? "☁️ <b>FileNext</b>" : "📨 <b>Telegram</b>";
+            if (typeof state.current !== "number" || !state.total) {
+              return heading + "\\n⏳ " + escapeHtml(state.status || "Preparing upload…");
+            }
+            const ratio = Math.max(0, Math.min(1, state.current / state.total));
+            const percent = Math.round(ratio * 100);
+            const filled = Math.round(ratio * 10);
+            const bar = "▰".repeat(filled) + "▱".repeat(10 - filled);
+            const speed = state.speed > 0 ? " · ⚡ " + formatBytes(state.speed) + "/s" : "";
+            const eta = Number.isFinite(state.eta) ? " · ETA " + formatDuration(state.eta) : "";
+            return heading + "\\n" + bar + " <b>" + percent + "%</b>" +
+              "\\n📦 " + formatBytes(state.current) + " / " + formatBytes(state.total) + speed + eta;
+          });
+          const message = "⬆️ <b>BEGG · UPLOAD CENTER</b>\\n\\n📄 <b>" + escapeHtml(file.filename) +
+            "</b>\\n\\n" + sections.join("\\n\\n") +
+            "\\n\\n⚙️ Uploads are running independently.";
+          notificationEditChain = notificationEditChain.then(() =>
+            ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" })
+              .catch(error => console.warn("[BEGG] Combined upload notification update failed:", error.message))
+          );
+          await notificationEditChain;
+        };
         const delivery = await deliverFile({
           destination, chatId, file, details, channels,
           onStatus: async (target, current, total) => {
             const now = Date.now();
-            const progressState = uploadProgressByTarget.get(target) || { lastUpdate: 0, lastBytes: 0, lastAt: uploadStarted };
-            if (typeof current === "number" && now - progressState.lastUpdate < 3500 && current < total) return;
-            const speed = typeof current === "number"
-              ? Math.max(0, current - progressState.lastBytes) / Math.max(0.25, (now - progressState.lastAt) / 1000) : 0;
-            const message = typeof current === "number" ? progressMessage({
-              phase: "upload", filename: file.filename, current, total,
-              speed, eta: speed > 0 ? Math.max(0, total - current) / speed : null,
-              elapsed: (now - uploadStarted) / 1000,
-              status: "Uploading to " + target,
-              detail: target === "FileNext" ? "Resumable upload · parallel parts" : "Telegram MTProto · streamable video"
-            }) : "⬆️ <b>BEGG · " + escapeHtml(String(target).toUpperCase()) + "</b>\n\n📄 " + escapeHtml(file.filename) + "\n\n⏳ Preparing upload…";
-            await ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }).catch(error => {
-              console.warn("[BEGG] Upload notification update failed:", error.message);
+            const previous = uploadProgressByTarget.get(target) || { lastBytes: 0, lastAt: uploadStarted };
+            const hasProgress = typeof current === "number" && typeof total === "number" && total > 0;
+            const elapsed = Math.max(0.25, (now - previous.lastAt) / 1000);
+            const speed = hasProgress ? Math.max(0, current - previous.lastBytes) / elapsed : 0;
+            uploadProgressByTarget.set(target, {
+              current: hasProgress ? current : previous.current,
+              total: hasProgress ? total : previous.total,
+              speed: speed || previous.speed || 0,
+              eta: speed > 0 ? Math.max(0, total - current) / speed : previous.eta,
+              status: hasProgress ? "Uploading" : String(current || "Preparing upload…"),
+              lastBytes: hasProgress ? current : previous.lastBytes,
+              lastAt: hasProgress ? now : previous.lastAt
             });
-            if (typeof current === "number") {
-              progressState.lastBytes = current;
-              progressState.lastAt = now;
-            }
-            progressState.lastUpdate = now;
-            uploadProgressByTarget.set(target, progressState);
+            await renderCombinedUpload(!hasProgress);
           }
         });
-
         const uploadFinishedAt = Date.now();
         if (persistentJobId) await store.updateJobRecord(persistentJobId, {
           status: delivery.failures.length ? "failed" : "completed",

@@ -190,7 +190,7 @@ export class JustPornProvider {
     // JustPorn's real download menu uses signed get_file URLs with download=true.
     // JSON-LD contentUrl can resolve to a tiny player/preview response, so prefer
     // the explicit download anchors and retain their signed query string.
-    const downloadQualities = $("a.download-link[href]").toArray().map(anchor => {
+    const downloadQualities = $("a.download-link[href], a[href*=\"/get_file/\"]").toArray().map(anchor => {
       const link = $(anchor);
       const label = link.text().match(/\b\d{3,4}p\b/i)?.[0] || "MP4";
       const size = link.text().match(/[\d,.]+\s*(?:GB|GiB|MB|MiB)/i)?.[0] || "";
@@ -204,25 +204,26 @@ export class JustPornProvider {
       { label: flash.video_alt_url_text || "720p", url: flash.video_alt_url, size: flash.video_alt_url_size },
       { label: flash.video_url_text || "480p", url: flash.video_url, size: flash.video_url_size }
     ].filter(item => item.url).map(item => ({ ...item, url: absolute(item.url), source: "player" }));
-    // Preserve the previously working JustPorn player-media URL as the primary
-    // source. The explicit get_file menu links are a fallback because some
-    // Colab/CDN sessions receive a tiny playback placeholder from those links.
-    const qualities = [...playerQualities, ...downloadQualities];
-    const preferredPlayer = playerQualities.find(item => /1080p/i.test(item.label))
-      || playerQualities.find(item => /720p/i.test(item.label))
-      || playerQualities.find(item => /480p/i.test(item.label))
-      || playerQualities[0];
+    // Prefer the explicit signed get_file download-menu URLs. Player URLs are
+    // retained as fallbacks because they can point to short preview streams.
     const preferredDownload = downloadQualities.find(item => /1080p/i.test(item.label))
       || downloadQualities.find(item => /720p/i.test(item.label))
       || downloadQualities.find(item => /480p/i.test(item.label))
       || downloadQualities[0];
+    const preferredPlayer = playerQualities.find(item => /1080p/i.test(item.label))
+      || playerQualities.find(item => /720p/i.test(item.label))
+      || playerQualities.find(item => /480p/i.test(item.label))
+      || playerQualities[0];
+    const qualities = [...downloadQualities, ...playerQualities];
+    const downloadCandidates = qualities.map(item => ({ ...item, url: item.url })).filter(item => item.url);
     const durationValue = jsonLd.duration || video.duration || "";
     return {
       ...video, id: String(flash.video_id || video.id), title,
       duration: displayDuration(durationValue), durationSeconds: durationSeconds(durationValue) || video.durationSeconds || 0,
-      thumbnail: absolute(thumbnail), directUrl: preferredPlayer?.url || preferredDownload?.url || absolute(jsonLd.contentUrl), hlsUrl: "",
+      thumbnail: absolute(thumbnail), directUrl: preferredDownload?.url || preferredPlayer?.url || absolute(jsonLd.contentUrl),
+      downloadCandidates, hlsUrl: "",
       // The signed MP4 is hosted by JustPorn's player; use its page as the HTTP Referer.
-      referer: target, downloadStrategy: "aria2", downloadConnections: Math.max(1, Math.min(16, Number(process.env.DOWNLOAD_CONNECTIONS || 8))),
+      referer: target, downloadStrategy: "aria2", downloadConnections: Math.max(1, Math.min(16, Number(process.env.JUSTPORN_DOWNLOAD_CONNECTIONS || process.env.DOWNLOAD_CONNECTIONS || 16))),
       httpHeaders: pageCookies ? { Cookie: pageCookies } : {},
       qualities, width: Number(flash.player_width) || undefined, height: Number(flash.player_height) || undefined,
       tags: String(flash.video_tags || "").split(",").map(x => x.trim()).filter(Boolean),

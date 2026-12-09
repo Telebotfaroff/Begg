@@ -4,6 +4,9 @@ A private, Telegram-first video search and collection bot. Node.js (grammY) mana
 
 🚀 **[Open BEGG Telegram Bot in Google Colab](https://colab.research.google.com/github/Telebotfaroff/Begg/blob/telegram/BEGG_Colab.ipynb)**
 
+**Botnext hosting:** see [BOTNEXT_DEPLOY.md](BOTNEXT_DEPLOY.md) for the Node.js + Python ZIP deployment setup.
+
+
 ## Current features
 
 - Xfeed and JustPorn keyword search; WatchPorn keyword search\n- Thumbnail cards, title, duration and Previous/Next navigation

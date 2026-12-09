@@ -5,6 +5,12 @@ import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { spawn } from "node:child_process";
+import ffmpegStatic from "ffmpeg-ffprobe-static";
+
+const staticFfmpegPath = typeof ffmpegStatic === "string" ? ffmpegStatic : (ffmpegStatic?.ffmpeg || ffmpegStatic?.path || null);
+const staticBinaryDirectory = staticFfmpegPath ? staticFfmpegPath.slice(0, staticFfmpegPath.lastIndexOf("/")) : null;
+const FFMPEG_BIN = process.env.FFMPEG_BIN || staticFfmpegPath || "ffmpeg";
+const FFPROBE_BIN = process.env.FFPROBE_BIN || (staticBinaryDirectory ? staticBinaryDirectory + "/ffprobe" : "ffprobe");
 
 const safeName = value => String(value || "video").normalize("NFKD").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 90) || "video";
 const abortError = () => Object.assign(new Error("Download cancelled by user."), { name: "AbortError" });
@@ -79,7 +85,7 @@ function runAria2(url, outputPath, directory, filename, maxBytes, onProgress, vi
 
 function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video = {}, signal) {
   return new Promise((resolve, reject) => {
-    const child = spawn("ffmpeg", [
+    const child = spawn(FFMPEG_BIN, [
       "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
       "-headers", "User-Agent: Mozilla/5.0\\r\\nReferer: " + (video.referer || "https://xfeed.com/") + "\\r\\n",
       "-i", url, "-c", "copy", "-bsf:a", "aac_adtstoasc", "-fs", String(maxBytes), outputPath
@@ -114,7 +120,7 @@ function runFfmpeg(url, outputPath, durationSeconds, onProgress, maxBytes, video
 
 async function probeVideo(filePath) {
   return new Promise(resolve => {
-    const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", filePath], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(FFPROBE_BIN, ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", filePath], { stdio: ["ignore", "pipe", "ignore"] });
     let output = "";
     child.stdout.on("data", chunk => { output += chunk.toString(); });
     child.on("error", () => resolve({}));
@@ -315,7 +321,9 @@ function runYtDlp(video, outputBase, maxBytes, onProgress, signal) {
       "--print", "after_move:filepath", "-o", outputBase + ".%(ext)s", target
     ];
     if (signal?.aborted) return reject(abortError());
-    const child = spawn(process.env.YTDLP_BIN || "yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const ytDlpCommand = process.env.YTDLP_BIN || process.env.PYTHON || "python";
+    const ytDlpArgs = process.env.YTDLP_BIN ? args : ["-m", "yt_dlp", ...args];
+    const child = spawn(ytDlpCommand, ytDlpArgs, { stdio: ["ignore", "pipe", "pipe"] });
     const abort = () => child.kill("SIGTERM");
     signal?.addEventListener("abort", abort, { once: true });
     let stdout = "", stderr = "", stdoutBuffer = "", stderrBuffer = "", lastProgressKey = "";

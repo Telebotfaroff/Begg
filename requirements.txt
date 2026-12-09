@@ -1,0 +1,5 @@
+# Python runtime dependencies for Botnext and other hosts.
+# Keep WZGram pinned to the verified upstream revision.
+git+https://github.com/rjriajul/wzgram.git@016ce19ef7136c3d8423bae26e5b3d4cd972bb44
+Pillow>=10.0
+yt-dlp>=2025.11.12

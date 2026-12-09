@@ -753,6 +753,7 @@ async function runBatch(ctx, maxItems, destination = null) {
       const now = Date.now();
       if (!force && now - lastBatchStatusEdit < 4000) return batchStatusEditQueue;
       lastBatchStatusEdit = now;
+
       const items = [...activeBatchItems.values()];
       const downloading = items.filter(item =>
         ["Preparing", "Resolving source", "Downloading"].includes(item.stage)
@@ -760,29 +761,39 @@ async function runBatch(ctx, maxItems, destination = null) {
       const uploading = items.filter(item =>
         Object.values(item.uploadTargets || {}).includes("Uploading")
       ).length;
+      const waitingUpload = items.filter(item => item.stage === "Waiting for upload").length;
       const fileNextActive = items.filter(item => item.uploadTargets?.FileNext === "Uploading").length;
       const telegramActive = items.filter(item => item.uploadTargets?.Telegram === "Uploading").length;
-      const queued = Math.max(0, selectedVideos.length - completed - failed - downloading - uploading);
+      const queued = Math.max(0, selectedVideos.length - completed - failed - downloading - uploading - waitingUpload);
+
       const activeText = items.slice(0, 5).map(item => {
         const targets = Object.entries(item.uploadTargets || {})
           .filter(([, state]) => state === "Uploading" || state === "Preparing")
-          .map(([name, state]) => (state === "Uploading" ? "⬆️ " : "⏳ ") + name);
+          .map(([name, state]) => (state === "Uploading" ? "Uploading " : "Preparing ") + name);
         const stage = targets.length ? targets.join(" + ") : item.stage;
-        return "• <b>#" + item.index + "</b> " + escapeHtml(item.title) + " — " + stage;
-      }).join("\\n");
-      const message = "⚙️ <b>BEGG · BATCH CONTROL</b>\\n" +
-        "━━━━━━━━━━━━━━━━━━━━\\n\\n" +
-        "🎞 Total: <b>" + selectedVideos.length + "</b>\\n" +
-        "✅ Completed: <b>" + completed + "</b>\\n" +
-        "❌ Failed: <b>" + failed + "</b>\\n" +
-        "📥 Downloading: <b>" + downloading + "</b>\\n" +
-        "☁️ Uploading: <b>" + uploading + "</b>\\n" +
-        "⏳ Queued: <b>" + queued + "</b>\\n\\n" +
-        "━━━━━━━━━━━━━━━━━━━━\\n" +
-        "⚙️ Download workers: <b>" + downloading + "/3</b>\\n" +
-        "☁️ FileNext workers: <b>" + fileNextActive + "/" + fileNextUploadConcurrency + "</b>\\n" +
-        "📨 Telegram workers: <b>" + telegramActive + "/1</b>" +
-        (activeText ? "\\n\\n<b>ACTIVE TASKS</b>\\n" + activeText : "");
+        return "• <b>#" + item.index + "</b> " + escapeHtml(item.title) + " — " + escapeHtml(stage);
+      });
+
+      const lines = [
+        "⚙️ <b>BEGG · BATCH CONTROL</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "",
+        "🎞 Total: <b>" + selectedVideos.length + "</b>",
+        "✅ Completed: <b>" + completed + "</b>",
+        "❌ Failed: <b>" + failed + "</b>",
+        "📥 Downloading: <b>" + downloading + "/3</b>",
+        "☁️ Uploading: <b>" + uploading + "</b>",
+        "⏳ Waiting for upload: <b>" + waitingUpload + "</b>",
+        "📋 Queued: <b>" + queued + "</b>",
+        "",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "⚙️ Download workers: <b>" + downloading + "/3</b>",
+        "☁️ FileNext workers: <b>" + fileNextActive + "/" + fileNextUploadConcurrency + "</b>",
+        "📨 Telegram workers: <b>" + telegramActive + "/1</b>"
+      ];
+      if (activeText.length) lines.push("", "<b>ACTIVE TASKS</b>", ...activeText);
+      const message = lines.join("\n");
+
       batchStatusEditQueue = batchStatusEditQueue
         .then(() => ctx.api.editMessageText(chatId, status.message_id, message, { parse_mode: "HTML" }))
         .catch(error => console.warn("[BEGG] Batch status update failed:", error.message));

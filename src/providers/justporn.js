@@ -204,23 +204,24 @@ export class JustPornProvider {
       { label: flash.video_alt_url_text || "720p", url: flash.video_alt_url, size: flash.video_alt_url_size },
       { label: flash.video_url_text || "480p", url: flash.video_url, size: flash.video_url_size }
     ].filter(item => item.url).map(item => ({ ...item, url: absolute(item.url), source: "player" }));
-    // Prefer the explicit signed get_file download-menu URLs. Player URLs are
-    // retained as fallbacks because they can point to short preview streams.
-    const preferredDownload = downloadQualities.find(item => /1080p/i.test(item.label))
-      || downloadQualities.find(item => /720p/i.test(item.label))
-      || downloadQualities.find(item => /480p/i.test(item.label))
-      || downloadQualities[0];
+    // Keep the historically proven player-media URL first. JustPorn's explicit
+    // get_file menu links remain available as fallbacks because some CDN sessions
+    // return a tiny preview/placeholder response for those links.
     const preferredPlayer = playerQualities.find(item => /1080p/i.test(item.label))
       || playerQualities.find(item => /720p/i.test(item.label))
       || playerQualities.find(item => /480p/i.test(item.label))
       || playerQualities[0];
-    const qualities = [...downloadQualities, ...playerQualities];
+    const preferredDownload = downloadQualities.find(item => /1080p/i.test(item.label))
+      || downloadQualities.find(item => /720p/i.test(item.label))
+      || downloadQualities.find(item => /480p/i.test(item.label))
+      || downloadQualities[0];
+    const qualities = [...playerQualities, ...downloadQualities];
     const downloadCandidates = qualities.map(item => ({ ...item, url: item.url })).filter(item => item.url);
     const durationValue = jsonLd.duration || video.duration || "";
     return {
       ...video, id: String(flash.video_id || video.id), title,
       duration: displayDuration(durationValue), durationSeconds: durationSeconds(durationValue) || video.durationSeconds || 0,
-      thumbnail: absolute(thumbnail), directUrl: preferredDownload?.url || preferredPlayer?.url || absolute(jsonLd.contentUrl),
+      thumbnail: absolute(thumbnail), directUrl: preferredPlayer?.url || preferredDownload?.url || absolute(jsonLd.contentUrl),
       downloadCandidates, hlsUrl: "",
       // The signed MP4 is hosted by JustPorn's player; use its page as the HTTP Referer.
       referer: target, downloadStrategy: "aria2", downloadConnections: Math.max(1, Math.min(16, Number(process.env.JUSTPORN_DOWNLOAD_CONNECTIONS || process.env.DOWNLOAD_CONNECTIONS || 16))),

@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -55,10 +54,10 @@ def ensure_node() -> tuple[Path, Path]:
         index = response.read().decode("utf-8", errors="replace")
 
     import re
-    match = re.search(r'href="(node-v22\\.[^"]+-' + re.escape(target) + r'\\.tar\\.xz)"', index)
+    match = re.search(r'href="(node-v22\.[^"]+-' + re.escape(target) + r'\.tar\.xz)"', index)
     if not match:
         # The Node distribution index may use single quotes or omit a trailing slash.
-        match = re.search(r'(node-v22\\.[0-9.]+-' + re.escape(target) + r'\\.tar\\.xz)', index)
+        match = re.search(r'(node-v22\.[0-9.]+-' + re.escape(target) + r'\.tar\.xz)', index)
     if not match:
         raise RuntimeError("Could not find a Node.js 22 Linux archive on nodejs.org.")
     archive_name = match.group(1)

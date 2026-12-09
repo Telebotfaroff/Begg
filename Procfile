@@ -1,1 +1,1 @@
-worker: npm start
+worker: python scripts/botnext_start.py

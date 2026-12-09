@@ -137,7 +137,7 @@ export class JustPornProvider {
   }
 
   async getCollection(kind, url, page = 1, limit = 50) {
-    const type = kind === "models" ? "models" : "categories";
+    const type = ["models", "categories", "sites"].includes(kind) ? kind : "categories";
     let parsed;
     try { parsed = new URL(String(url || "")); } catch { throw new Error("Invalid JustPorn " + type + " URL."); }
     const rawHost = parsed.hostname.toLowerCase();
@@ -174,7 +174,8 @@ export class JustPornProvider {
 
   async collectPage(pageUrl, page = 1, limit = 10) {
     const target = absolute(pageUrl);
-    const kind = new URL(target).pathname.includes("/models/") ? "models" : "categories";
+    const pathname = new URL(target).pathname;
+    const kind = pathname.startsWith("/models/") ? "models" : pathname.startsWith("/sites/") ? "sites" : "categories";
     const result = await this.getCollection(kind, target, page, limit);
     return { page, total: null, videos: result.videos, hasNext: result.hasNext, sourceUrl: result.sourceUrl };
   }

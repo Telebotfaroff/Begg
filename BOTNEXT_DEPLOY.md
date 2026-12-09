@@ -10,11 +10,11 @@ Do not include `node_modules/`, `.venv/`, `.env`, local Telegram sessions, or do
 
 ## Runtime
 
-- Node.js: 22 or newer
-- Python: 3.10 or newer
-- Start command: `npm start` (also declared in `Procfile`)
-- Python packages: installed from `requirements.txt`
-- Node packages: installed from `package.json`
+- **Select Python 3.12** in Botnext. Do not select Node.js; Botnext only permits one runtime per service.
+- Start command: `python scripts/botnext_start.py` (also declared in `Procfile`)
+- Python packages: Botnext installs them from `requirements.txt`.
+- The bootstrap downloads a portable Node.js 22 runtime, installs production packages from `package.json`, then starts `src/index.js`.
+- The service needs outbound HTTPS access to `nodejs.org` and the npm registry on its first boot.
 - FFmpeg and ffprobe: supplied by the `ffmpeg-ffprobe-static` npm dependency
 - aria2c: optional. BEGG automatically falls back to a single HTTP stream if aria2c is unavailable or a CDN does not support byte ranges.
 
@@ -54,4 +54,4 @@ Use a persistent PostgreSQL database if batch history, user settings, and channe
 
 ## First deployment check
 
-After uploading, add the required environment variables, deploy, then inspect Logs. A healthy startup should show the Node runtime, bot initialization, and WZGram worker becoming ready. If startup fails, capture the first error from Logs; never share `BOT_TOKEN` or `API_HASH` in screenshots.
+After uploading, select Python 3.12, set the start command to `python scripts/botnext_start.py`, add the required environment variables, deploy, then inspect Logs. A healthy startup should show the bootstrap downloading Node.js, installing npm dependencies, bot initialization, and WZGram worker becoming ready. If startup fails, capture the first error from Logs; never share `BOT_TOKEN` or `API_HASH` in screenshots.

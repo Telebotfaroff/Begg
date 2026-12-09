@@ -391,8 +391,24 @@ export async function downloadVideo(video, directory = process.env.DOWNLOAD_DIR 
     console.log("[BEGG] " + sourceName + " direct download: aria2/HTTP with " +
       Math.max(1, Math.min(16, Number(video.downloadConnections || process.env.DOWNLOAD_CONNECTIONS || 8))) +
       " range connections when supported");
-    const result = await fallbackDownloadVideo(video, directory, onProgress, signal);
-    return { ...result, downloader: video.directUrl ? "aria2/axios" : "ffmpeg" };
+    const candidates = video.sourceKey === "justporn" && Array.isArray(video.downloadCandidates) && video.downloadCandidates.length
+      ? video.downloadCandidates
+      : [{ url: video.directUrl }];
+    const failures = [];
+    for (const candidate of candidates) {
+      throwIfAborted(signal);
+      if (!candidate?.url) continue;
+      try {
+        const result = await fallbackDownloadVideo({ ...video, directUrl: candidate.url }, directory, onProgress, signal);
+        console.info("[BEGG] JustPorn selected media source:", candidate.source || candidate.label || "direct");
+        return { ...result, downloader: "aria2/axios" };
+      } catch (error) {
+        if (signal?.aborted || error.name === "AbortError") throw abortError();
+        failures.push((candidate.label || candidate.source || "media link") + ": " + error.message);
+        console.warn("[BEGG] " + sourceName + " candidate failed; trying next quality:", error.message);
+      }
+    }
+    throw new Error(failures.length ? failures.join(" | ") : "No usable direct media URL was found.");
   }
 
   const stem = safeName(video.title) + "-" + (video.id || randomUUID());

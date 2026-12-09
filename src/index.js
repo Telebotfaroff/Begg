@@ -459,9 +459,16 @@ async function runSearch(ctx, query) {
       await ctx.api.editMessageText(ctx.chat.id, status.message_id, "No results found. Try another keyword or page URL.");
       return;
     }
+    const isCollectionUrl = isPageUrl && (
+      (["justporn", "watchporn"].includes(selected.key) && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) ||
+      (selected.key === "justporn" && /^\/sites\/[^\/]+\/?$/i.test(new URL(query).pathname))
+    );
+    const collectionMode = isCollectionUrl
+      ? (new URL(query).pathname.startsWith("/sites/") ? "site-collection" : "model-collection")
+      : null;
     sessions.set(ctx.chat.id, {
       query: result.query || searchQuery,
-      mode: videoPageUrl ? "video" : (isPageUrl && ((["justporn", "watchporn"].includes(selected.key) && /^\/models\/[^\/]+\/?$/i.test(new URL(query).pathname)) || (selected.key === "justporn" && /^\/sites\/[^\/]+\/?$/i.test(new URL(query).pathname))) ? (new URL(query).pathname.startsWith("/sites/") ? "site-collection" : "model-collection") : isPageUrl ? "page" : "search",
+      mode: videoPageUrl ? "video" : collectionMode || (isPageUrl ? "page" : "search"),
       pageUrl: isPageUrl && !videoPageUrl ? query : null, videos: result.videos,
       pagesScanned: result.pagesScanned || 1,
       total: result.reportedTotal || result.total || result.videos.length, sourceUrl: result.sourceUrl || query, index: 0,

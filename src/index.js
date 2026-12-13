@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { Bot, InlineKeyboard, InputFile } from "grammy";
+import { run } from "@grammyjs/runner";
 import * as cheerio from "cheerio";
 import PQueue from "p-queue";
 import { mkdirSync, unlinkSync } from "node:fs";
@@ -1384,11 +1385,14 @@ try {
     { command: "start", description: "Open BEGG Control Center" },
     { command: "help", description: "How to use BEGG" }
   ]));
-  console.log("[BEGG] Long polling starting. Send /start to the bot.");
-  await bot.start({
-    onStart: info => console.log("[BEGG] Polling active as @" + info.username),
-    allowed_updates: ["message", "callback_query"]
+  console.log("[BEGG] Concurrent long polling starting. Commands remain responsive during downloads.");
+  const runner = run(bot, {
+    runner: {
+      fetch: { allowed_updates: ["message", "callback_query"] }
+    }
   });
+  console.log("[BEGG] Polling active as @" + me.username + " (concurrent update processing enabled).");
+  await runner.task();
 } catch (error) {
   console.error("[BEGG] Startup failed:", error);
   uploader.stop();

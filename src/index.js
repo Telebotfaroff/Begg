@@ -28,11 +28,15 @@ bot.use(async (ctx, next) => {
   }
   await next();
 });
-const downloadConcurrency = Math.max(1, Math.min(3, Number(process.env.DOWNLOAD_WORKERS || 3)));
+const clampWorkers = (value, fallback, max) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(max, Math.floor(parsed))) : fallback;
+};
+let downloadConcurrency = clampWorkers(process.env.DOWNLOAD_WORKERS, 3, 5);
+let fileNextUploadConcurrency = clampWorkers(process.env.FILENEXT_UPLOAD_WORKERS, 2, 3);
 const downloadQueue = new PQueue({ concurrency: downloadConcurrency });
 const uploadQueue = new PQueue({ concurrency: 3 });
 const telegramUploadQueue = new PQueue({ concurrency: 1 });
-const fileNextUploadConcurrency = Math.max(2, Math.min(3, Number(process.env.FILENEXT_UPLOAD_WORKERS || 2)));
 const fileNextUploadQueue = new PQueue({ concurrency: fileNextUploadConcurrency });
 const sessions = new Map();
 const activeDownloads = new Map();
@@ -81,9 +85,20 @@ function sourceKeyboard() {
 }
 function settingsKeyboard() {
   return new InlineKeyboard()
+    .text("⚙️ Worker settings", "settings:workers").row()
     .text("📤 Default upload destination", "settings:destination").row()
     .text("📡 Upload channels", "menu:channels").row()
     .text("⬅️ Main menu", "menu:home");
+}
+function workerSettingsKeyboard() {
+  return new InlineKeyboard()
+    .text("➖", "workers:download:-1").text("📥 Download " + downloadConcurrency, "workers:noop").text("➕", "workers:download:1").row()
+    .text("➖", "workers:filenext:-1").text("☁️ FileNext " + fileNextUploadConcurrency, "workers:noop").text("➕", "workers:filenext:1").row()
+    .text("📨 Telegram upload: 1 (fixed)", "workers:noop").row()
+    .text("⬅️ Settings", "menu:settings");
+}
+function workerSettingsText() {
+  return "⚙️ <b>WORKER SETTINGS</b>\n\n📥 Download workers: <b>" + downloadConcurrency + "/5</b>\n☁️ FileNext upload workers: <b>" + fileNextUploadConcurrency + "/3</b>\n📨 Telegram upload workers: <b>1/1 (fixed)</b>\n\nChanges apply immediately. Telegram uploads remain limited to one at a time.";
 }
 function accessKeyboard(users = []) {
   const keyboard = new InlineKeyboard()
@@ -781,13 +796,13 @@ async function runBatch(ctx, maxItems, destination = null) {
         "🎞 Total: <b>" + selectedVideos.length + "</b>",
         "✅ Completed: <b>" + completed + "</b>",
         "❌ Failed: <b>" + failed + "</b>",
-        "📥 Downloading: <b>" + downloading + "/3</b>",
+        "📥 Downloading: <b>" + downloading + "/" + downloadConcurrency + "</b>",
         "☁️ Uploading: <b>" + uploading + "</b>",
         "⏳ Waiting for upload: <b>" + waitingUpload + "</b>",
         "📋 Queued: <b>" + queued + "</b>",
         "",
         "━━━━━━━━━━━━━━━━━━━━",
-        "⚙️ Download workers: <b>" + downloading + "/3</b>",
+        "⚙️ Download workers: <b>" + downloading + "/" + downloadConcurrency + "</b>",
         "☁️ FileNext workers: <b>" + fileNextActive + "/" + fileNextUploadConcurrency + "</b>",
         "📨 Telegram workers: <b>" + telegramActive + "/1</b>"
       ];
@@ -799,7 +814,7 @@ async function runBatch(ctx, maxItems, destination = null) {
         .catch(error => console.warn("[BEGG] Batch status update failed:", error.message));
       return batchStatusEditQueue;
     };
-    const batchWorkers = Array.from({ length: Math.min(3, selectedVideos.length) }, async () => {
+    const batchWorkers = Array.from({ length: Math.min(downloadConcurrency, selectedVideos.length) }, async () => {
       while (true) {
         const index = nextIndex++;
         if (index >= selectedVideos.length) return;
@@ -1006,6 +1021,30 @@ bot.callbackQuery(/^channel:clear:(watchporn|justporn|xfeed):(telegram|filenext)
   await editOrReplyText(ctx, panel.text, { parse_mode: "HTML", reply_markup: panel.keyboard });
 });
 bot.callbackQuery(/^channel:noop$/, ctx => ctx.answerCallbackQuery());
+bot.callbackQuery(/^settings:workers$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  await ctx.answerCallbackQuery();
+  await editOrReplyText(ctx, workerSettingsText(), { parse_mode: "HTML", reply_markup: workerSettingsKeyboard() });
+});
+bot.callbackQuery(/^workers:noop$/, ctx => ctx.answerCallbackQuery({ text: "Telegram upload concurrency is fixed at 1." }));
+bot.callbackQuery(/^workers:(download|filenext):(-1|1)$/, async ctx => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery({ text: "Owner only." });
+  const [, kind, direction] = ctx.callbackQuery.data.split(":");
+  const delta = Number(direction);
+  if (kind === "download") {
+    downloadConcurrency = clampWorkers(downloadConcurrency + delta, downloadConcurrency, 5);
+    downloadQueue.concurrency = downloadConcurrency;
+  } else {
+    fileNextUploadConcurrency = clampWorkers(fileNextUploadConcurrency + delta, fileNextUploadConcurrency, 3);
+    fileNextUploadQueue.concurrency = fileNextUploadConcurrency;
+  }
+  if (databaseReady) {
+    await store.setUserSetting(OWNER_ID, "download_workers", downloadConcurrency);
+    await store.setUserSetting(OWNER_ID, "filenext_upload_workers", fileNextUploadConcurrency);
+  }
+  await ctx.answerCallbackQuery({ text: "Worker limits updated." });
+  await editOrReplyText(ctx, workerSettingsText(), { parse_mode: "HTML", reply_markup: workerSettingsKeyboard() });
+});
 bot.callbackQuery(/^settings:destination$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });
   await ctx.answerCallbackQuery();
@@ -1046,7 +1085,7 @@ bot.callbackQuery(/^menu:settings$/, async ctx => {
   await ctx.answerCallbackQuery();
   const current = await destinationFor(ctx.from.id);
   await editOrReplyText(ctx,
-    "⚙️ <b>BEGG SETTINGS</b>\n\n📤 Default upload destination: <b>" + destinationLabel(current) + "</b>\n📡 Manage output channels and delivery preferences.",
+    "⚙️ <b>BEGG SETTINGS</b>\n\n📤 Default upload destination: <b>" + destinationLabel(current) + "</b>\n📥 Download workers: <b>" + downloadConcurrency + "</b>\n☁️ FileNext workers: <b>" + fileNextUploadConcurrency + "</b>\n📨 Telegram workers: <b>1 (fixed)</b>\n📡 Manage output channels and delivery preferences.",
     { parse_mode: "HTML", reply_markup: settingsKeyboard() });
 });
 bot.callbackQuery(/^menu:channels$/, async ctx => {
@@ -1257,11 +1296,18 @@ console.log("[BEGG] Runtime: Node.js " + process.version);
 console.log("[BEGG] Storage: " + storage);
 console.log("[BEGG] Owner Telegram ID: " + OWNER_ID);
 console.log("[BEGG] Concurrent download workers: " + downloadConcurrency);
+console.log("[BEGG] FileNext upload workers: " + fileNextUploadConcurrency);
+console.log("[BEGG] Telegram upload workers: 1 (fixed)");
 console.log("[BEGG] Initializing Telegram MTProto uploader…");
 try {
   if (store.enabled) {
     await store.initialize();
     databaseReady = true;
+    const savedWorkers = await store.getUserSettings(OWNER_ID);
+    downloadConcurrency = clampWorkers(savedWorkers.download_workers ?? downloadConcurrency, downloadConcurrency, 5);
+    fileNextUploadConcurrency = clampWorkers(savedWorkers.filenext_upload_workers ?? fileNextUploadConcurrency, fileNextUploadConcurrency, 3);
+    downloadQueue.concurrency = downloadConcurrency;
+    fileNextUploadQueue.concurrency = fileNextUploadConcurrency;
     for (const entry of await store.getAllowedUsers()) {
       if (entry.is_allowed) allowedUsers.add(entry.user_id);
       else if (entry.user_id !== OWNER_ID) allowedUsers.delete(entry.user_id);

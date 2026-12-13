@@ -4,9 +4,9 @@ export async function collectSearchResults(provider, query, {
   maxPages = 100,
   onPage = () => {}
 } = {}) {
-  const wanted = Math.max(1, Math.min(1000, Number(maxItems) || 100));
+  const wanted = Math.max(1, Math.min(5000, Number(maxItems) || 100));
   const size = Math.max(1, Math.min(50, Number(pageSize) || 10));
-  const pageLimit = Math.max(1, Math.min(100, Number(maxPages) || 100));
+  const pageLimit = Math.max(1, Math.min(200, Number(maxPages) || 100));
   const videos = [];
   const seen = new Set();
   let reportedTotal = null;
@@ -46,9 +46,9 @@ export async function collectPageResults(provider, pageUrl, {
   if (typeof provider.collectPage !== "function") {
     throw new Error("This website adapter does not support page-based collection yet.");
   }
-  const wanted = Math.max(1, Math.min(1000, Number(maxItems) || 100));
+  const wanted = Math.max(1, Math.min(5000, Number(maxItems) || 100));
   const size = Math.max(1, Math.min(50, Number(pageSize) || 10));
-  const pageLimit = Math.max(1, Math.min(100, Number(maxPages) || 100));
+  const pageLimit = Math.max(1, Math.min(200, Number(maxPages) || 100));
   const videos = [];
   const seen = new Set();
   let reportedTotal = null;

@@ -1310,7 +1310,7 @@ bot.on("message:text", async ctx => {
   if (ctx.message.text.startsWith("/")) return;
   const messageUrls = extractUrls(ctx.message.text);
   if (messageUrls.length) {
-    const modelUrls = messageUrls.filter(isModelPageUrl);
+    const modelUrls = messageUrls.filter(isQueueableCollectionUrl);
     const allAreModelPages = modelUrls.length === messageUrls.length;
     if (allAreModelPages && (messageUrls.length > 1 || modelPageQueueRunning.has(ctx.chat.id) || modelPageQueues.has(ctx.chat.id))) {
       return enqueueModelPages(ctx, modelUrls);

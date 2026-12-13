@@ -135,6 +135,73 @@ async function showAccessPanel(ctx, edit = false) {
   return ctx.reply(text, options);
 }
 const pendingSearch = new Set();
+const modelPageQueues = new Map();
+const modelPageQueueRunning = new Set();
+
+function isModelPageUrl(value) {
+  try {
+    const url = new URL(value);
+    const source = providers.find(item => item.hosts.includes(url.hostname.toLowerCase()));
+    return !!source &&
+      ["justporn", "watchporn"].includes(source.key) &&
+      /^\/models\/[^/]+\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function extractUrls(text) {
+  return [...String(text || "").matchAll(/https?:\/\/[^\s<>]+/gi)]
+    .map(match => match[0].replace(/[),.!?]+$/, ""));
+}
+
+async function drainModelPageQueue(ctx) {
+  const chatId = ctx.chat.id;
+  if (modelPageQueueRunning.has(chatId)) return;
+  modelPageQueueRunning.add(chatId);
+  const queue = modelPageQueues.get(chatId) || [];
+  try {
+    while (queue.length) {
+      const url = queue.shift();
+      modelPageQueues.set(chatId, queue);
+      await ctx.reply(
+        "🚀 <b>BEGG · NEXT MODEL STARTING</b>\n\n🔗 " + escapeHtml(url) +
+        "\n\n⏳ Other model pages will remain queued until this batch finishes.",
+        { parse_mode: "HTML", disable_web_page_preview: true }
+      ).catch(() => {});
+      await runSearch(ctx, url);
+    }
+  } finally {
+    modelPageQueueRunning.delete(chatId);
+    if (!queue.length) modelPageQueues.delete(chatId);
+    else void drainModelPageQueue(ctx);
+  }
+}
+
+async function enqueueModelPages(ctx, urls) {
+  const chatId = ctx.chat.id;
+  const queue = modelPageQueues.get(chatId) || [];
+  const seen = new Set(queue);
+  const accepted = [];
+  for (const url of urls) {
+    if (!seen.has(url)) {
+      queue.push(url);
+      seen.add(url);
+      accepted.push(url);
+    }
+  }
+  modelPageQueues.set(chatId, queue);
+  await ctx.reply(
+    "📚 <b>BEGG · MODEL URL QUEUE</b>\n\n➕ Added: <b>" + accepted.length +
+    "</b>\n⏳ Waiting: <b>" + queue.length + "</b>\n\n" +
+    (modelPageQueueRunning.has(chatId)
+      ? "▶️ The current model batch will finish first."
+      : "▶️ Starting the first model page now.") +
+    "\n\nOnly one model page is processed at a time.",
+    { parse_mode: "HTML", disable_web_page_preview: true }
+  );
+  if (!modelPageQueueRunning.has(chatId)) void drainModelPageQueue(ctx);
+}
 const providers = [
   { key: "xfeed", hosts: ["xfeed.com", "www.xfeed.com"], provider: xfeed },
   { key: "justporn", hosts: ["justporn.com", "www.justporn.com"], provider: justPorn },
@@ -1238,6 +1305,14 @@ bot.on("message:text", async ctx => {
     return;
   }
   if (ctx.message.text.startsWith("/")) return;
+  const messageUrls = extractUrls(ctx.message.text);
+  if (messageUrls.length) {
+    const modelUrls = messageUrls.filter(isModelPageUrl);
+    const allAreModelPages = modelUrls.length === messageUrls.length;
+    if (allAreModelPages && (messageUrls.length > 1 || modelPageQueueRunning.has(ctx.chat.id) || modelPageQueues.has(ctx.chat.id))) {
+      return enqueueModelPages(ctx, modelUrls);
+    }
+  }
   if (pendingSearch.has(ctx.chat.id)) {
     pendingSearch.delete(ctx.chat.id);
     return runSearch(ctx, ctx.message.text);

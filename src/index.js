@@ -492,6 +492,24 @@ async function runSearch(ctx, query) {
         ? new URL(query).pathname.split("/").filter(Boolean).at(-1).toLowerCase() : "",
       provider: selected.provider, sourceKey: selected.key
     });
+    if (collectionMode === "model-collection") {
+      const discovered = result.videos.length;
+      const reported = Number(result.reportedTotal || result.total || 0);
+      const totalLine = reported > 0 && reported !== discovered
+        ? "\\n📚 Website total: <b>" + reported + "</b>"
+        : "";
+      const cappedLine = discovered >= 1000
+        ? "\\n⚠️ Scan safety limit reached (1,000 posts)."
+        : "";
+      await ctx.api.editMessageText(ctx.chat.id, status.message_id,
+        "✅ <b>BEGG · MODEL COLLECTION FOUND</b>\\n\\n🏷 <b>" +
+        escapeHtml(result.query) + "</b>\\n🎞 Unique posts found: <b>" + discovered +
+        "</b>" + totalLine + cappedLine +
+        "\\n\\n🚀 Starting automatic download of all discovered posts…",
+        { parse_mode: "HTML" }).catch(() => {});
+      await runBatch(ctx, discovered);
+      return;
+    }
     await ctx.api.deleteMessage(ctx.chat.id, status.message_id).catch(() => {});
     await showResult(ctx.chat.id, null, 0);
   } catch (error) {

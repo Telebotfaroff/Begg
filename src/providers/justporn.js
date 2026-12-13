@@ -51,8 +51,8 @@ function extractObjectAfter(html, marker) {
 
 function jsString(objectText, key) {
   if (!objectText) return "";
-  const single = objectText.match(new RegExp(key + "\s*:\s*'([^']*)'"));
-  const double = objectText.match(new RegExp(key + '\s*:\s*"([^"]*)"'));
+  const single = objectText.match(new RegExp(key + "\\s*:\\s*'([^']*)'"));
+  const double = objectText.match(new RegExp(key + '\\s*:\\s*"([^"]*)"'));
   return single?.[1] || double?.[1] || "";
 }
 

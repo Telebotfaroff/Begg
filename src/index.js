@@ -805,7 +805,13 @@ async function runBatch(ctx, maxItems, destination = null) {
           .filter(([, state]) => state === "Uploading" || state === "Preparing")
           .map(([name, state]) => (state === "Uploading" ? "Uploading " : "Preparing ") + name);
         const stage = targets.length ? targets.join(" + ") : item.stage;
-        return "• <b>#" + item.index + "</b> " + escapeHtml(item.title) + " — " + escapeHtml(stage);
+        const transfer = [];
+        if (item.speed > 0) transfer.push(formatBytes(item.speed) + "/s");
+        if (item.currentBytes > 0 && item.totalBytes > 0) {
+          transfer.push(Math.min(100, Math.floor(item.currentBytes / item.totalBytes * 100)) + "%");
+        }
+        const transferText = transfer.length ? " · <b>" + transfer.join(" · ") + "</b>" : "";
+        return "• <b>#" + item.index + "</b> " + escapeHtml(item.title) + " — " + escapeHtml(stage) + transferText;
       });
 
       const lines = [
@@ -862,7 +868,13 @@ async function runBatch(ctx, maxItems, destination = null) {
             const now = Date.now();
             if (now - lastDownloadUpdate < 4000) return;
             lastDownloadUpdate = now;
-            activeBatchItems.set(video.id, { index: index + 1, title: rawTitle, stage: "Downloading" });
+            activeBatchItems.set(video.id, {
+              ...(activeBatchItems.get(video.id) || {}),
+              index: index + 1, title: rawTitle, stage: "Downloading",
+              speed: Number(progress.speed) || 0,
+              currentBytes: Number(progress.current) || 0,
+              totalBytes: Number(progress.total) || 0
+            });
             await refreshBatchStatus();
             await safeBatchEdit(chatId, itemStatus?.message_id, progressMessage({
               phase: "download", filename: String(details.title || video.title).slice(0, 100),
@@ -893,7 +905,12 @@ async function runBatch(ctx, maxItems, destination = null) {
               const batchItem = activeBatchItems.get(video.id) || { index: index + 1, title: rawTitle, stage: "Uploading", uploadTargets: {} };
               batchItem.uploadTargets ||= {};
               const targetKey = /filenext/i.test(String(target)) ? "FileNext" : "Telegram";
-              if (typeof current === "number") batchItem.uploadTargets[targetKey] = "Uploading";
+              if (typeof current === "number") {
+                batchItem.uploadTargets[targetKey] = "Uploading";
+                batchItem.speed = speed;
+                batchItem.currentBytes = current;
+                batchItem.totalBytes = Number(total) || 0;
+              }
               else if (/starting/i.test(String(target))) batchItem.uploadTargets[targetKey] = "Preparing";
               batchItem.stage = "Uploading";
               activeBatchItems.set(video.id, batchItem);

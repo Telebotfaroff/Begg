@@ -454,9 +454,9 @@ async function runSearch(ctx, query) {
     )) {
       const collectionType = new URL(query).pathname.startsWith("/sites/") ? "site" : "model";
       result = await collectPageResults(selected.provider, query, {
-        maxItems: 1000,
+        maxItems: 5000,
         pageSize: 50,
-        maxPages: 100,
+        maxPages: 200,
         onPage: async info => {
           await ctx.api.editMessageText(ctx.chat.id, status.message_id,
             "🔎 <b>BEGG · " + collectionType.toUpperCase() + " COLLECTION</b>\n\n🏷 <b>" + escapeHtml(new URL(query).pathname.split("/").filter(Boolean).at(-1).replace(/-/g, " ")) +
@@ -498,8 +498,8 @@ async function runSearch(ctx, query) {
       const totalLine = reported > 0 && reported !== discovered
         ? "\n📚 Website total: <b>" + reported + "</b>"
         : "";
-      const cappedLine = discovered >= 1000
-        ? "\n⚠️ Scan safety limit reached (1,000 posts)."
+      const cappedLine = discovered >= 5000
+        ? "\n⚠️ Scan safety limit reached (5,000 posts)."
         : "";
       await ctx.api.editMessageText(ctx.chat.id, status.message_id,
         "✅ <b>BEGG · MODEL COLLECTION FOUND</b>\n\n🏷 <b>" +

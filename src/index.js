@@ -1193,7 +1193,7 @@ bot.callbackQuery(/^menu:settings$/, async ctx => {
   const current = await destinationFor(ctx.from.id);
   await editOrReplyText(ctx,
     "⚙️ <b>BEGG SETTINGS</b>\n\n📤 Default upload destination: <b>" + destinationLabel(current) + "</b>\n📥 Download workers: <b>" + downloadConcurrency + "</b>\n☁️ FileNext workers: <b>" + fileNextUploadConcurrency + "</b>\n📨 Telegram workers: <b>1 (fixed)</b>\n📡 Manage output channels and delivery preferences.",
-    { parse_mode: "HTML", reply_markup: settingsKeyboard() });
+    { parse_mode: "HTML", reply_markup: settingsKeyboard(isOwner(ctx)) });
 });
 bot.callbackQuery(/^menu:channels$/, async ctx => {
   if (!isAllowed(ctx)) return ctx.answerCallbackQuery({ text: "Access denied." });

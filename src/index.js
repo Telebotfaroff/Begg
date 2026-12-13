@@ -83,9 +83,10 @@ function sourceKeyboard() {
     .text("WatchPorn", "source:watchporn").row()
     .text("⬅️ Main menu", "menu:home");
 }
-function settingsKeyboard() {
-  return new InlineKeyboard()
-    .text("⚙️ Worker settings", "settings:workers").row()
+function settingsKeyboard(owner = false) {
+  const keyboard = new InlineKeyboard();
+  if (owner) keyboard.text("⚙️ Worker settings", "settings:workers").row();
+  return keyboard
     .text("📤 Default upload destination", "settings:destination").row()
     .text("📡 Upload channels", "menu:channels").row()
     .text("⬅️ Main menu", "menu:home");
@@ -994,7 +995,7 @@ bot.command("channels", async ctx => {
 bot.command("settings", async ctx => {
   if (!isAllowed(ctx)) return;
   const current = await destinationFor(ctx.from.id);
-  await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: settingsKeyboard() });
+  await ctx.reply("⚙️ <b>BEGG Settings</b>\n\n📤 Upload destination: <b>" + destinationLabel(current) + "</b>", { parse_mode: "HTML", reply_markup: settingsKeyboard(isOwner(ctx)) });
 });
 bot.command("source", async ctx => {
   if (!isAllowed(ctx)) return;

@@ -138,13 +138,16 @@ const pendingSearch = new Set();
 const modelPageQueues = new Map();
 const modelPageQueueRunning = new Set();
 
-function isModelPageUrl(value) {
+function isQueueableCollectionUrl(value) {
   try {
     const url = new URL(value);
     const source = providers.find(item => item.hosts.includes(url.hostname.toLowerCase()));
-    return !!source &&
-      ["justporn", "watchporn"].includes(source.key) &&
+    if (!source) return false;
+    const isModel = ["justporn", "watchporn"].includes(source.key) &&
       /^\/models\/[^/]+\/?$/i.test(url.pathname);
+    const isJustPornSite = source.key === "justporn" &&
+      /^\/sites\/[^/]+\/?$/i.test(url.pathname);
+    return isModel || isJustPornSite;
   } catch {
     return false;
   }
@@ -165,8 +168,8 @@ async function drainModelPageQueue(ctx) {
       const url = queue.shift();
       modelPageQueues.set(chatId, queue);
       await ctx.reply(
-        "🚀 <b>BEGG · NEXT MODEL STARTING</b>\n\n🔗 " + escapeHtml(url) +
-        "\n\n⏳ Other model pages will remain queued until this batch finishes.",
+        "🚀 <b>BEGG · NEXT COLLECTION STARTING</b>\n\n🔗 " + escapeHtml(url) +
+        "\n\n⏳ Other collection pages will remain queued until this batch finishes.",
         { parse_mode: "HTML", disable_web_page_preview: true }
       ).catch(() => {});
       await runSearch(ctx, url);
@@ -192,12 +195,12 @@ async function enqueueModelPages(ctx, urls) {
   }
   modelPageQueues.set(chatId, queue);
   await ctx.reply(
-    "📚 <b>BEGG · MODEL URL QUEUE</b>\n\n➕ Added: <b>" + accepted.length +
+    "📚 <b>BEGG · COLLECTION URL QUEUE</b>\n\n➕ Added: <b>" + accepted.length +
     "</b>\n⏳ Waiting: <b>" + queue.length + "</b>\n\n" +
     (modelPageQueueRunning.has(chatId)
       ? "▶️ The current model batch will finish first."
       : "▶️ Starting the first model page now.") +
-    "\n\nOnly one model page is processed at a time.",
+    "\n\nOnly one collection page is processed at a time.",
     { parse_mode: "HTML", disable_web_page_preview: true }
   );
   if (!modelPageQueueRunning.has(chatId)) void drainModelPageQueue(ctx);

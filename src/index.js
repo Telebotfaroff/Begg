@@ -1271,14 +1271,38 @@ try {
   }
   await uploader.start();
   console.log("[BEGG] Initializing Telegram Bot API polling…");
-  const me = await bot.api.getMe();
+  const retryTelegramApi = async (label, operation) => {
+    let attempt = 0;
+    let delayMs = 2000;
+    while (true) {
+      try {
+        return await operation();
+      } catch (error) {
+        const code = Number(error?.error_code ?? error?.error?.error_code);
+        const retryable = code === 429 || code >= 500 || !Number.isFinite(code);
+        if (!retryable) throw error;
+        attempt += 1;
+        const retryAfter = Number(error?.parameters?.retry_after || 0) * 1000;
+        const waitMs = Math.max(retryAfter, delayMs);
+        console.warn(
+          "[BEGG] Telegram " + label + " temporarily unavailable" +
+          (Number.isFinite(code) ? " (" + code + ")" : " (network error)") +
+          ". Retry " + attempt + " in " + Math.ceil(waitMs / 1000) + "s."
+        );
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+        delayMs = Math.min(delayMs * 2, 30000);
+      }
+    }
+  };
+
+  const me = await retryTelegramApi("Bot API authentication", () => bot.api.getMe());
   botUserId = me.id;
   console.log("[BEGG] Bot authenticated: @" + me.username + " (ID " + me.id + ")");
-  console.log("[BEGG] Long polling started. Send /start to the bot.");
-  await bot.api.setMyCommands([
+  await retryTelegramApi("command registration", () => bot.api.setMyCommands([
     { command: "start", description: "Open BEGG Control Center" },
     { command: "help", description: "How to use BEGG" }
-  ]);
+  ]));
+  console.log("[BEGG] Long polling starting. Send /start to the bot.");
   await bot.start({
     onStart: info => console.log("[BEGG] Polling active as @" + info.username),
     allowed_updates: ["message", "callback_query"]
